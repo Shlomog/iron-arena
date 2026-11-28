@@ -6,6 +6,6 @@ An original online tank battle that runs entirely in the browser.
 - Anyone, anywhere on the internet, sees the same list. Up to 10 rooms at once, 16 players per room. You can also send a friend the invite link from inside a room.
 - Players connect directly (WebRTC via PeerJS and its free public matchmaking server). One player's browser runs the match; if that player leaves, the next player takes over automatically and scores carry on.
 
-Controls: W/S or Up/Down drive, A/D or Left/Right turn, mouse aims, click or Space fires.
+Controls: W/S or Up/Down drive, A/D or Left/Right turn, mouse aims, click or Space fires. On phones and tablets: left thumb drives, right thumb drags to aim and fire (tap to fire).
 
 It is one static file (`index.html`), so any static host works (GitHub Pages, Netlify, Cloudflare Pages).
