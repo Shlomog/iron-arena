@@ -9,3 +9,5 @@ An original online tank battle that runs entirely in the browser.
 Controls: W/S or Up/Down drive, A/D or Left/Right turn, mouse aims, click or Space fires. On phones and tablets: left thumb drives, right thumb drags to aim and fire (tap to fire).
 
 It is one static file (`index.html`), so any static host works (GitHub Pages, Netlify, Cloudflare Pages).
+
+Comeback missile: get destroyed 3 times in a row without a kill and you earn a missile (up to 3 stored). Press M or the red button: your tank lifts off and can't be hit, then click or tap where to drop it. Everything within the blast circle is destroyed. If you don't pick within 6 seconds it drops where your turret points.
