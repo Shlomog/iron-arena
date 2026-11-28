@@ -1,0 +1,540 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Iron Arena</title>
+<style>
+  :root{--bg:#10141c;--panel:#1a2130;--ink:#e8ecf3;--muted:#8a95a8;--accent:#ffb627;--line:#2a3446}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}
+  #game{display:block;position:absolute;inset:0;width:100%;height:100%}
+  .overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(10,13,19,.82)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;width:min(440px,100%);box-shadow:0 20px 60px rgba(0,0,0,.4)}
+  h1{margin:0 0 4px;font-size:28px;letter-spacing:.5px}
+  h1 span{color:var(--accent)}
+  p{margin:6px 0 14px;color:var(--muted)}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:#0f141d;color:var(--ink);font-size:15px}
+  button{cursor:pointer;border:0;border-radius:8px;padding:11px 14px;font-weight:600;font-size:15px;background:var(--accent);color:#1a1300;width:100%;margin-top:14px}
+  button.secondary{background:#2a3446;color:var(--ink)}
+  button:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:8px}
+  .row input{flex:1}
+  .row button{width:auto;margin-top:0}
+  .help{font-size:13px;color:var(--muted);margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+  kbd{background:#0f141d;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+  #hud{position:absolute;top:10px;left:10px;right:10px;display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;gap:10px}
+  .pill{background:rgba(26,33,48,.85);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;pointer-events:auto}
+  #board{min-width:170px}
+  #board div{display:flex;justify-content:space-between;gap:12px}
+  #invite{display:flex;gap:6px;align-items:center}
+  #invite button{width:auto;margin:0;padding:6px 10px;font-size:13px}
+  #feed{position:absolute;left:10px;bottom:10px;display:flex;flex-direction:column-reverse;align-items:flex-start;text-align:right;font-size:13px;pointer-events:none}
+  #feed div{background:rgba(26,33,48,.7);border-radius:6px;padding:3px 8px;margin-bottom:4px;}
+  #status{color:#ff7a7a;min-height:20px;font-size:13px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="pill" id="invite"><span id="roomLabel"></span><button id="copyBtn">Copy invite link</button></div>
+  <div class="pill" id="board"></div>
+</div>
+<div id="feed"></div>
+
+<div class="overlay" id="menu">
+  <div class="card">
+    <h1>Iron <span>Arena</span></h1>
+    <p id="menuSub">Online tank battles. Create a room and send the link to friends anywhere.</p>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="14" placeholder="Commander">
+    <div id="createBox">
+      <button id="createBtn">Create a room</button>
+    </div>
+    <div id="joinBox" class="hidden">
+      <button id="joinBtn">Join room</button>
+      <button id="newRoomBtn" class="secondary">Create my own room instead</button>
+    </div>
+    <div id="status"></div>
+    <div class="help">
+      <b>Controls:</b> <kbd>W</kbd><kbd>S</kbd> or <kbd>↑</kbd><kbd>↓</kbd> drive, <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> turn,
+      mouse aims, click or <kbd>Space</kbd> fires. Shells bounce once off walls. 3 hits and you're out for 3 seconds.
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+'use strict';
+// ---------- constants ----------
+const W = 1400, H = 900;
+const TANK_R = 18, TANK_SPEED = 170, TURN_SPEED = 3.2;
+const SHELL_SPEED = 540, SHELL_LIFE = 2.2, SHELL_R = 4, FIRE_COOLDOWN = 0.45, MAX_SHELLS = 4;
+const MAX_HP = 3, RESPAWN = 3, MAX_PLAYERS = 16;
+const TICK = 1 / 60, SNAP_EVERY = 3; // 20 snapshots/sec
+const PREFIX = 'iron-arena-v1-';
+const COLORS = ['#ffb627','#4cc9f0','#f15bb5','#80ed99','#ff6b6b','#c77dff','#fee440','#00f5d4','#ff9f1c','#a0c4ff','#ffadad','#caffbf','#9b5de5','#f4a261','#2ec4b6','#e9c46a'];
+
+// Arena walls (x, y, w, h). Border walls plus a symmetric set of cover blocks.
+const WALLS = [
+  [0,0,W,20],[0,H-20,W,20],[0,0,20,H],[W-20,0,20,H],
+  [300,160,40,220],[W-340,160,40,220],[300,H-380,40,220],[W-340,H-380,40,220],
+  [560,120,280,36],[560,H-156,280,36],
+  [650,330,100,240],
+  [140,430,120,40],[W-260,430,120,40],
+  [470,420,90,60],[W-560,420,90,60],
+  [960,250,40,40],[400,610,40,40],[W-440,250,40,40],[960,610,40,40],
+];
+const SPAWNS = [[90,90],[W-90,H-90],[W-90,90],[90,H-90],[W/2,60],[W/2,H-60],[90,H/2],[W-90,H/2],
+  [470,300],[W-470,H-300],[W-470,300],[470,H-300],[200,250],[W-200,H-250],[W-200,250],[200,H-250]];
+
+// ---------- dom ----------
+const $ = id => document.getElementById(id);
+const canvas = $('game'), ctx = canvas.getContext('2d');
+const qs = new URLSearchParams(location.search);
+const hashRoom = (location.hash.match(/room=([A-Za-z0-9]+)/) || [])[1];
+const nameInput = $('name');
+try { nameInput.value = localStorage.getItem('ia-name') || ''; } catch (e) {}
+
+function peerOptions() {
+  // Optional overrides (used for local testing): ?ph=host&pp=port&ppath=/
+  const o = { debug: 0 };
+  if (qs.get('ph')) { o.host = qs.get('ph'); o.port = +(qs.get('pp') || 9000); o.path = qs.get('ppath') || '/'; o.secure = qs.get('ps') === '1'; }
+  return o;
+}
+function setStatus(t) { $('status').textContent = t || ''; }
+function myName() {
+  const n = (nameInput.value || '').trim().slice(0, 14) || 'Tank' + Math.floor(Math.random() * 900 + 100);
+  try { localStorage.setItem('ia-name', n); } catch (e) {}
+  return n;
+}
+function randCode() {
+  const a = 'abcdefghjkmnpqrstuvwxyz23456789'; let s = '';
+  for (let i = 0; i < 6; i++) s += a[Math.floor(Math.random() * a.length)];
+  return s;
+}
+function inviteLink(code) { return location.origin + location.pathname + location.search + '#room=' + code; }
+
+if (hashRoom) {
+  $('createBox').classList.add('hidden'); $('joinBox').classList.remove('hidden');
+  $('menuSub').textContent = 'You were invited to room ' + hashRoom + '. Pick a name and jump in.';
+}
+
+// ---------- input ----------
+const keys = {};
+const input = { f: 0, b: 0, l: 0, r: 0, aim: 0, fire: 0 };
+let mouse = { x: 0, y: 0, down: false };
+addEventListener('keydown', e => { if (document.activeElement === nameInput) return; keys[e.code] = true; if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; });
+canvas.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+canvas.addEventListener('mousedown', e => { mouse.down = true; mouse.x = e.clientX; mouse.y = e.clientY; });
+addEventListener('mouseup', () => { mouse.down = false; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+let view = { s: 1, ox: 0, oy: 0 };
+function resize() {
+  const dpr = devicePixelRatio || 1;
+  canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
+  const s = Math.min(innerWidth / W, (innerHeight) / H) * 0.98;
+  view = { s, ox: (innerWidth - W * s) / 2, oy: (innerHeight - H * s) / 2, dpr };
+}
+addEventListener('resize', resize); resize();
+
+function readInput(myTank) {
+  input.f = (keys.KeyW || keys.ArrowUp) ? 1 : 0;
+  input.b = (keys.KeyS || keys.ArrowDown) ? 1 : 0;
+  input.l = (keys.KeyA || keys.ArrowLeft) ? 1 : 0;
+  input.r = (keys.KeyD || keys.ArrowRight) ? 1 : 0;
+  input.fire = (mouse.down || keys.Space) ? 1 : 0;
+  if (myTank) {
+    const wx = (mouse.x - view.ox) / view.s, wy = (mouse.y - view.oy) / view.s;
+    input.aim = Math.atan2(wy - myTank.y, wx - myTank.x);
+  }
+  return input;
+}
+
+// ---------- physics (host only) ----------
+function circleRect(cx, cy, r, w) {
+  const nx = Math.max(w[0], Math.min(cx, w[0] + w[2])), ny = Math.max(w[1], Math.min(cy, w[1] + w[3]));
+  const dx = cx - nx, dy = cy - ny, d2 = dx * dx + dy * dy;
+  if (d2 >= r * r) return null;
+  const d = Math.sqrt(d2);
+  if (d === 0) { // center inside: push out along smallest axis
+    const l = cx - w[0], rr = w[0] + w[2] - cx, t = cy - w[1], b = w[1] + w[3] - cy, m = Math.min(l, rr, t, b);
+    if (m === l) return [-(l + r), 0]; if (m === rr) return [rr + r, 0]; if (m === t) return [0, -(t + r)]; return [0, b + r];
+  }
+  return [dx / d * (r - d), dy / d * (r - d)];
+}
+function pointInWall(x, y) {
+  for (const w of WALLS) if (x > w[0] && x < w[0] + w[2] && y > w[1] && y < w[1] + w[3]) return w;
+  return null;
+}
+
+class Host {
+  constructor(peer, code, name) {
+    this.peer = peer; this.code = code; this.conns = new Map();
+    this.tanks = new Map(); this.shells = []; this.events = []; this.tick = 0; this.shellId = 1;
+    this.addTank('host', name);
+    peer.on('connection', c => this.onConn(c));
+  }
+  freeColor() { const used = new Set([...this.tanks.values()].map(t => t.c)); return COLORS.find(c => !used.has(c)) || COLORS[this.tanks.size % COLORS.length]; }
+  spawnPoint() {
+    let best = SPAWNS[0], bestD = -1;
+    for (const s of SPAWNS) {
+      let md = 1e9; for (const t of this.tanks.values()) if (t.alive) md = Math.min(md, Math.hypot(t.x - s[0], t.y - s[1]));
+      md += Math.random() * 80; if (md > bestD) { bestD = md; best = s; }
+    }
+    return best;
+  }
+  addTank(id, name) {
+    const [x, y] = this.spawnPoint();
+    const t = { id, n: name, c: this.freeColor(), x, y, a: Math.atan2(H / 2 - y, W / 2 - x), ta: 0, hp: MAX_HP, alive: true, rt: 0, cd: 0, k: 0, d: 0, inp: { f: 0, b: 0, l: 0, r: 0, aim: 0, fire: 0 }, shield: 1.5 };
+    t.ta = t.a; this.tanks.set(id, t); return t;
+  }
+  onConn(c) {
+    c.on('open', () => {
+      if (this.tanks.size >= MAX_PLAYERS) { c.send({ t: 'full' }); setTimeout(() => c.close(), 300); return; }
+      this.conns.set(c.peer, c);
+    });
+    c.on('data', m => {
+      if (!m || typeof m !== 'object') return;
+      if (m.t === 'hello' && !this.tanks.has(c.peer) && this.conns.has(c.peer)) {
+        const name = String(m.n || 'Tank').slice(0, 14);
+        this.addTank(c.peer, name).seen = performance.now();
+        c.send({ t: 'welcome', id: c.peer });
+        this.feed(name + ' joined');
+      } else if (m.t === 'in') {
+        const t = this.tanks.get(c.peer); if (!t) return;
+        t.seen = performance.now();
+        t.inp = { f: m.f ? 1 : 0, b: m.b ? 1 : 0, l: m.l ? 1 : 0, r: m.r ? 1 : 0, aim: +m.aim || 0, fire: m.fire ? 1 : 0 };
+      }
+    });
+    const drop = () => {
+      this.conns.delete(c.peer);
+      const t = this.tanks.get(c.peer);
+      if (t) { this.tanks.delete(c.peer); this.feed(t.n + ' left'); }
+    };
+    c.on('close', drop); c.on('error', drop);
+    c._drop = drop;
+  }
+  reap() { // drop players we have not heard from in 6 s (closed tab, lost network)
+    const now = performance.now();
+    for (const c of [...this.conns.values()]) { const t = this.tanks.get(c.peer); if (t && now - t.seen > 6000) { try { c.close(); } catch (e) {} c._drop(); } }
+  }
+  feed(text) { this.events.push({ k: 'feed', text }); }
+  step(dt) {
+    for (const t of this.tanks.values()) {
+      if (!t.alive) {
+        t.rt -= dt;
+        if (t.rt <= 0) { const [x, y] = this.spawnPoint(); Object.assign(t, { x, y, hp: MAX_HP, alive: true, shield: 1.5 }); }
+        continue;
+      }
+      const i = t.inp;
+      t.a += (i.r - i.l) * TURN_SPEED * dt;
+      const sp = (i.f - i.b * 0.7) * TANK_SPEED * dt;
+      t.x += Math.cos(t.a) * sp; t.y += Math.sin(t.a) * sp;
+      t.ta = i.aim; t.cd -= dt; t.shield = Math.max(0, t.shield - dt);
+      for (let pass = 0; pass < 2; pass++) for (const w of WALLS) { const p = circleRect(t.x, t.y, TANK_R, w); if (p) { t.x += p[0]; t.y += p[1]; } }
+      if (i.fire && t.cd <= 0 && this.shells.filter(s => s.o === t.id).length < MAX_SHELLS) {
+        const bx = t.x + Math.cos(t.ta) * (TANK_R + 10), by = t.y + Math.sin(t.ta) * (TANK_R + 10);
+        if (!pointInWall(bx, by)) {
+          this.shells.push({ id: this.shellId++, o: t.id, x: bx, y: by, vx: Math.cos(t.ta) * SHELL_SPEED, vy: Math.sin(t.ta) * SHELL_SPEED, life: SHELL_LIFE, b: 1 });
+          t.cd = FIRE_COOLDOWN; this.events.push({ k: 'shot', x: bx, y: by });
+        }
+      }
+    }
+    // tank-tank separation
+    const arr = [...this.tanks.values()].filter(t => t.alive);
+    for (let a = 0; a < arr.length; a++) for (let b = a + 1; b < arr.length; b++) {
+      const A = arr[a], B = arr[b], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy);
+      if (d > 0 && d < TANK_R * 2) { const p = (TANK_R * 2 - d) / 2; A.x -= dx / d * p; A.y -= dy / d * p; B.x += dx / d * p; B.y += dy / d * p; }
+    }
+    // shells
+    const keep = [];
+    for (const s of this.shells) {
+      s.life -= dt; if (s.life <= 0) continue;
+      const nx = s.x + s.vx * dt, ny = s.y + s.vy * dt;
+      const w = pointInWall(nx, ny);
+      if (w) {
+        if (s.b <= 0) { this.events.push({ k: 'puff', x: s.x, y: s.y }); continue; }
+        s.b--;
+        const hitX = pointInWall(nx, s.y), hitY = pointInWall(s.x, ny);
+        if (hitX && !hitY) s.vx = -s.vx; else if (hitY && !hitX) s.vy = -s.vy; else { s.vx = -s.vx; s.vy = -s.vy; }
+        keep.push(s); continue;
+      }
+      s.x = nx; s.y = ny;
+      let hit = false;
+      for (const t of this.tanks.values()) {
+        if (!t.alive || (t.id === s.o && s.b > 0 && s.life > SHELL_LIFE - 0.3)) continue;
+        if (Math.hypot(t.x - s.x, t.y - s.y) < TANK_R + SHELL_R) {
+          hit = true;
+          if (t.shield > 0) { this.events.push({ k: 'puff', x: s.x, y: s.y }); break; }
+          t.hp--; this.events.push({ k: 'hit', x: s.x, y: s.y });
+          if (t.hp <= 0) {
+            t.alive = false; t.rt = RESPAWN; t.d++;
+            const killer = this.tanks.get(s.o);
+            if (killer && killer !== t) { killer.k++; this.feed(killer.n + ' destroyed ' + t.n); }
+            else this.feed(t.n + ' hit their own shell');
+            this.events.push({ k: 'boom', x: t.x, y: t.y });
+          }
+          break;
+        }
+      }
+      if (!hit) keep.push(s);
+    }
+    this.shells = keep;
+  }
+  snapshot() {
+    const r = v => Math.round(v * 10) / 10, ra = v => Math.round(v * 100) / 100;
+    return {
+      t: 's', tk: this.tick,
+      p: [...this.tanks.values()].map(t => [t.id, t.n, t.c, r(t.x), r(t.y), ra(t.a), ra(t.ta), t.hp, t.alive ? 1 : 0, t.k, t.d, t.shield > 0 ? 1 : 0, Math.ceil(t.rt)]),
+      b: this.shells.map(s => [s.id, r(s.x), r(s.y)]),
+      e: this.events.splice(0),
+    };
+  }
+  broadcast(snap) { for (const c of this.conns.values()) if (c.open && this.tanks.has(c.peer)) { try { c.send(snap); } catch (e) {} } }
+}
+
+// ---------- game state on every screen ----------
+let role = null; // 'host' | 'client'
+let host = null, conn = null, myId = null, roomCode = null;
+let snaps = []; // [{time, data}]
+let fx = []; // local effects
+const feedEl = $('feed');
+
+function decode(s) {
+  return {
+    tanks: s.p.map(p => ({ id: p[0], n: p[1], c: p[2], x: p[3], y: p[4], a: p[5], ta: p[6], hp: p[7], alive: !!p[8], k: p[9], d: p[10], sh: !!p[11], rt: p[12] })),
+    shells: s.b.map(b => ({ id: b[0], x: b[1], y: b[2] })),
+  };
+}
+function onSnapshot(s) {
+  snaps.push({ time: performance.now(), d: decode(s) });
+  if (snaps.length > 30) snaps.shift();
+  for (const e of s.e || []) handleEvent(e);
+}
+function handleEvent(e) {
+  if (e.k === 'feed') {
+    const div = document.createElement('div'); div.textContent = e.text; feedEl.prepend(div);
+    setTimeout(() => div.remove(), 5000);
+    while (feedEl.children.length > 6) feedEl.lastChild.remove();
+  } else if (e.k === 'boom') { fx.push({ k: 'boom', x: e.x, y: e.y, t: 0, life: 0.7 }); }
+  else if (e.k === 'hit') { fx.push({ k: 'hit', x: e.x, y: e.y, t: 0, life: 0.3 }); }
+  else if (e.k === 'puff') { fx.push({ k: 'puff', x: e.x, y: e.y, t: 0, life: 0.25 }); }
+  else if (e.k === 'shot') { fx.push({ k: 'shot', x: e.x, y: e.y, t: 0, life: 0.12 }); }
+}
+
+const INTERP_DELAY = 100; // ms
+function currentState() {
+  if (!snaps.length) return null;
+  if (role === 'host') return snaps[snaps.length - 1].d;
+  const rt = performance.now() - INTERP_DELAY;
+  let i = snaps.length - 1;
+  while (i > 0 && snaps[i - 1].time > rt) i--;
+  const b = snaps[i], a = snaps[i - 1];
+  if (!a || rt >= b.time) return b.d;
+  const f = Math.max(0, Math.min(1, (rt - a.time) / (b.time - a.time)));
+  const lerpA = (x, y) => { let d = y - x; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return x + d * f; };
+  const amap = new Map(a.d.tanks.map(t => [t.id, t]));
+  const tanks = b.d.tanks.map(t => {
+    const o = amap.get(t.id); if (!o || !o.alive || !t.alive || Math.hypot(o.x - t.x, o.y - t.y) > 80) return t;
+    return { ...t, x: o.x + (t.x - o.x) * f, y: o.y + (t.y - o.y) * f, a: lerpA(o.a, t.a), ta: lerpA(o.ta, t.ta) };
+  });
+  const smap = new Map(a.d.shells.map(s => [s.id, s]));
+  const shells = b.d.shells.map(s => { const o = smap.get(s.id); if (!o || Math.hypot(o.x - s.x, o.y - s.y) > 60) return s; return { ...s, x: o.x + (s.x - o.x) * f, y: o.y + (s.y - o.y) * f }; });
+  return { tanks, shells };
+}
+
+// ---------- render ----------
+function draw() {
+  const { s, ox, oy, dpr } = view;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#0b0f16'; ctx.fillRect(0, 0, innerWidth, innerHeight);
+  ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy);
+  // floor
+  ctx.fillStyle = '#1b2333'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(255,255,255,.035)'; ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  // walls
+  for (const w of WALLS) {
+    ctx.fillStyle = '#3a475e'; ctx.fillRect(w[0], w[1], w[2], w[3]);
+    ctx.fillStyle = '#4b5a75'; ctx.fillRect(w[0], w[1], w[2], 5);
+  }
+  const st = currentState();
+  if (st) {
+    for (const t of st.tanks) if (!t.alive) { ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(t.x, t.y, TANK_R + 4, 0, 7); ctx.fill(); }
+    for (const t of st.tanks) if (t.alive) drawTank(t, t.id === myId);
+    ctx.fillStyle = '#fff6d5';
+    for (const b of st.shells) { ctx.beginPath(); ctx.arc(b.x, b.y, SHELL_R, 0, 7); ctx.fill(); }
+  }
+  // effects
+  const now = performance.now();
+  for (const f of fx) {
+    const p = f.t / f.life;
+    if (f.k === 'boom') { ctx.fillStyle = `rgba(255,${150 - p * 100},40,${1 - p})`; ctx.beginPath(); ctx.arc(f.x, f.y, 10 + p * 45, 0, 7); ctx.fill(); }
+    else if (f.k === 'hit') { ctx.fillStyle = `rgba(255,90,60,${1 - p})`; ctx.beginPath(); ctx.arc(f.x, f.y, 6 + p * 14, 0, 7); ctx.fill(); }
+    else if (f.k === 'puff') { ctx.fillStyle = `rgba(200,210,230,${0.8 - p * 0.8})`; ctx.beginPath(); ctx.arc(f.x, f.y, 4 + p * 10, 0, 7); ctx.fill(); }
+    else if (f.k === 'shot') { ctx.fillStyle = `rgba(255,230,140,${1 - p})`; ctx.beginPath(); ctx.arc(f.x, f.y, 7, 0, 7); ctx.fill(); }
+  }
+  // own respawn message
+  if (st) {
+    const me = st.tanks.find(t => t.id === myId);
+    if (me && !me.alive) {
+      ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(W / 2 - 170, H / 2 - 40, 340, 80);
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 26px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('Destroyed! Back in ' + Math.max(1, me.rt) + '…', W / 2, H / 2);
+    }
+  }
+}
+function drawTank(t, me) {
+  ctx.save(); ctx.translate(t.x, t.y);
+  if (me) { ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, TANK_R + 9, 0, 7); ctx.stroke(); }
+  if (t.sh) { ctx.strokeStyle = 'rgba(120,200,255,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, TANK_R + 5, 0, 7); ctx.stroke(); }
+  ctx.save(); ctx.rotate(t.a);
+  ctx.fillStyle = '#20262f'; ctx.fillRect(-20, -17, 40, 8); ctx.fillRect(-20, 9, 40, 8); // treads
+  ctx.fillStyle = t.c; ctx.fillRect(-16, -12, 32, 24);
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(10, -12, 6, 24);
+  ctx.restore();
+  ctx.save(); ctx.rotate(t.ta);
+  ctx.fillStyle = '#2a2f38'; ctx.fillRect(4, -3.5, 26, 7);
+  ctx.fillStyle = t.c; ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.restore();
+  ctx.restore();
+  // name + hp
+  ctx.font = '600 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillText(t.n, t.x + 1, t.y - 27);
+  ctx.fillStyle = '#fff'; ctx.fillText(t.n, t.x, t.y - 28);
+  for (let i = 0; i < MAX_HP; i++) { ctx.fillStyle = i < t.hp ? '#80ed99' : 'rgba(255,255,255,.15)'; ctx.fillRect(t.x - 16 + i * 11, t.y + 25, 9, 4); }
+}
+
+let lastBoard = '';
+function updateBoard() {
+  const st = currentState(); if (!st) return;
+  const rows = [...st.tanks].sort((a, b) => b.k - a.k || a.d - b.d);
+  const key = rows.map(r => r.id + r.n + r.k + r.d).join('|');
+  if (key === lastBoard) return; lastBoard = key;
+  const board = $('board'); board.textContent = '';
+  const head = document.createElement('div'); head.innerHTML = '<b>Players (' + rows.length + ')</b><b>K / D</b>'; board.appendChild(head);
+  for (const r of rows) {
+    const d = document.createElement('div');
+    const n = document.createElement('span'); n.textContent = (r.id === myId ? '▶ ' : '') + r.n; n.style.color = r.c;
+    const sc = document.createElement('span'); sc.textContent = r.k + ' / ' + r.d;
+    d.append(n, sc); board.appendChild(d);
+  }
+}
+
+// ---------- loops ----------
+let last = performance.now(), acc = 0, lastSent = '', lastSendT = 0;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const st = currentState();
+  const me = st && st.tanks.find(t => t.id === myId);
+  const inp = readInput(me);
+  if (role === 'host') {
+    host.tanks.get('host').inp = { ...inp };
+    acc += dt;
+    while (acc >= TICK) {
+      host.step(TICK); acc -= TICK; host.tick++;
+      if (host.tick % SNAP_EVERY === 0) { const snap = host.snapshot(); onSnapshot(snap); host.broadcast(snap); }
+    }
+  } else if (role === 'client' && conn && conn.open) {
+    const msg = JSON.stringify([inp.f, inp.b, inp.l, inp.r, inp.fire, Math.round(inp.aim * 50)]);
+    if (msg !== lastSent || now - lastSendT > 250) { conn.send({ t: 'in', ...inp }); lastSent = msg; lastSendT = now; }
+  }
+  for (const f of fx) f.t += dt; fx = fx.filter(f => f.t < f.life);
+  draw(); updateBoard();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+// Keep the host simulating even if its tab is in the background (rAF pauses there).
+setInterval(() => { if (role === 'host' && performance.now() - last > 200) frame(performance.now()); }, 50);
+setInterval(() => {
+  if (role === 'host') host.reap();
+  if (role === 'client' && conn && conn.open && performance.now() - lastSendT > 900) { conn.send({ t: 'in', ...input }); lastSendT = performance.now(); } // keep-alive while tab is hidden
+  if (role === 'client' && snaps.length && performance.now() - snaps[snaps.length - 1].time > 6000) {
+    role = null; try { conn.close(); } catch (e) {}
+    failMenu('Lost the connection to the host, so the room closed. You can create your own room.'); showCreate();
+  }
+}, 1000);
+
+// ---------- networking setup ----------
+function showGame() {
+  $('menu').classList.add('hidden'); $('hud').classList.remove('hidden');
+  $('roomLabel').textContent = 'Room ' + roomCode + (role === 'host' ? ' (you are host)' : '');
+}
+function failMenu(msg) {
+  role = null; $('menu').classList.remove('hidden'); $('hud').classList.add('hidden');
+  setStatus(msg); $('createBtn').disabled = false; $('joinBtn').disabled = false;
+}
+$('copyBtn').onclick = async () => {
+  const link = inviteLink(roomCode);
+  try { await navigator.clipboard.writeText(link); $('copyBtn').textContent = 'Copied!'; }
+  catch (e) { prompt('Copy this invite link:', link); }
+  setTimeout(() => $('copyBtn').textContent = 'Copy invite link', 1500);
+};
+
+function createRoom(attempt = 0) {
+  const name = myName();
+  $('createBtn').disabled = true; $('newRoomBtn').disabled = true; setStatus('Opening room…');
+  const code = randCode();
+  const peer = new Peer(PREFIX + code, peerOptions());
+  peer.on('open', () => {
+    role = 'host'; roomCode = code; myId = 'host';
+    host = new Host(peer, code, name);
+    history.replaceState(null, '', '#room=' + code);
+    showGame(); setStatus('');
+    handleEvent({ k: 'feed', text: 'Room open. Click "Copy invite link" and send it to friends.' });
+  });
+  peer.on('error', err => {
+    if (err.type === 'unavailable-id' && attempt < 3) { peer.destroy(); return createRoom(attempt + 1); }
+    if (role === 'host') { console.warn('peer error', err); return; }
+    failMenu('Could not open a room (' + (err.type || err.message) + '). Check your connection and try again.');
+  });
+  peer.on('disconnected', () => { if (role === 'host') { try { peer.reconnect(); } catch (e) {} } });
+}
+
+function joinRoom(code) {
+  const name = myName();
+  $('joinBtn').disabled = true; setStatus('Connecting to room ' + code + '…');
+  const peer = new Peer(undefined, peerOptions());
+  let joined = false;
+  const timeout = setTimeout(() => { if (!joined) { failMenu('Could not reach that room. The host may have closed it, or a firewall is blocking the connection.'); try { peer.destroy(); } catch (e) {} } }, 15000);
+  peer.on('open', id => {
+    myId = id;
+    conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+    conn.on('open', () => { conn.send({ t: 'hello', n: name }); });
+    conn.on('data', m => {
+      if (!m) return;
+      if (m.t === 'welcome') { joined = true; clearTimeout(timeout); role = 'client'; roomCode = code; showGame(); setStatus(''); }
+      else if (m.t === 'full') { clearTimeout(timeout); failMenu('That room is full (' + MAX_PLAYERS + ' players).'); }
+      else if (m.t === 's' && role === 'client') onSnapshot(m);
+    });
+    conn.on('close', () => { if (role === 'client') { role = null; failMenu('The host left, so the room closed. You can create your own room.'); showCreate(); } });
+  });
+  peer.on('error', err => {
+    if (err.type === 'peer-unavailable') { clearTimeout(timeout); failMenu('Room ' + code + ' was not found. Ask your friend for a fresh link.'); showCreate(); }
+    else if (!joined) { clearTimeout(timeout); failMenu('Connection problem (' + (err.type || err.message) + '). Try again.'); }
+  });
+}
+function showCreate() { $('createBox').classList.remove('hidden'); $('joinBox').classList.add('hidden'); $('createBtn').disabled = false; history.replaceState(null, '', location.pathname + location.search); }
+
+if (typeof Peer === 'undefined') setStatus('Could not load the networking library. Check your internet connection and reload.');
+$('createBtn').onclick = () => createRoom();
+$('newRoomBtn').onclick = () => createRoom();
+$('joinBtn').onclick = () => joinRoom(hashRoom);
+nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') (hashRoom && !$('joinBox').classList.contains('hidden') ? $('joinBtn') : $('createBtn')).click(); });
+
+// test hook
+window.__ia = { get role() { return role; }, get myId() { return myId; }, state: () => currentState(), keys, mouse, host: () => host };
+})();
+</script>
+</body>
+</html>
