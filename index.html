@@ -80,11 +80,29 @@
   .pcard .cd{font-size:clamp(10px,2vw,12px);color:var(--muted)}
   .pcard .cr{font-size:9px;letter-spacing:.5px;text-transform:uppercase;opacity:.8}
   .pcard.r1{border-color:#5a6b88}.pcard.r2{border-color:#4cc9f0}.pcard.r3{border-color:#c77dff}.pcard.r4{border-color:#ffb627}.pcard.r5{border-color:#ff4d4d;box-shadow:0 0 18px rgba(255,77,77,.45)}
-  @media (max-height:500px){.pcard .cr{display:none}.pcard .cd{font-size:10px}#cardStatus{font-size:12px;padding:4px 10px}#cardUI{gap:5px;padding-bottom:calc(6px + env(safe-area-inset-bottom))}}
+  @media (max-height:500px){#cardUI #specials button{font-size:11px;padding:3px 8px}body:has(#specials button) .pcard{width:clamp(50px,min(17vw,17vh),118px)}.pcard .cr{display:none}.pcard .cd{font-size:10px}#cardStatus{font-size:12px;padding:4px 10px}#cardUI{gap:5px;padding-bottom:calc(6px + env(safe-area-inset-bottom))}}
   @media (max-width:500px){.pcard .cr{font-size:7px;letter-spacing:0}.pcard .cd{font-size:10px}}
   #rematchBtn{pointer-events:auto;width:auto;margin:0;padding:10px 22px}
   #status{color:#ff7a7a;min-height:20px;font-size:13px}
   .hidden{display:none!important}
+  .coinRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 8px;font-size:14px}
+  .coinRow b{color:#ffd60a}
+  .coinRow button{width:auto;margin:0;padding:7px 14px;font-size:14px}
+  .shopCard{width:min(640px,100%);max-height:calc(100vh - 32px);overflow:auto}
+  .shopHead{display:flex;justify-content:space-between;align-items:center}
+  .shopHead .coins{font-size:18px}.shopHead b{color:#ffd60a}
+  .shopCard h3{margin:16px 0 8px;font-size:15px}.shopCard h3 small{color:var(--muted);font-weight:400}
+  .shopGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px}
+  .item{background:#0f141d;border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+  .item.on{border-color:var(--accent)}
+  .item .sw{width:54px;height:36px;border-radius:7px;border:2px solid rgba(0,0,0,.4)}
+  .item .ic{font-size:30px;line-height:1}
+  .item .nm{font-weight:700;font-size:14px}.item .ds{font-size:11px;color:var(--muted);min-height:28px}
+  .item .own{font-size:11px;color:#80ed99;min-height:14px}
+  .item button{margin-top:4px;padding:6px 8px;font-size:13px}
+  #coinToast{position:absolute;left:50%;top:58px;transform:translateX(-50%);background:rgba(26,33,48,.95);border:1px solid #ffd60a;color:#ffd60a;font-weight:700;border-radius:999px;padding:6px 14px;font-size:15px;pointer-events:none;transition:opacity .4s}
+  #specials{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;pointer-events:auto}
+  #specials button{width:auto;margin:0;padding:6px 10px;font-size:13px;border-radius:999px;background:linear-gradient(90deg,#ffd60a,#ff9f1c);color:#1a1300;box-shadow:0 0 12px rgba(255,214,10,.35)}
 </style>
 </head>
 <body>
@@ -96,20 +114,34 @@
 </div>
 <div id="feed"></div>
 <button id="missileBtn" class="hidden"></button>
+<div id="coinToast" class="hidden"></div>
 <div id="cardUI" class="hidden">
   <div id="cardStatus"></div>
+  <div id="specials"></div>
   <div id="hand"></div>
   <button id="rematchBtn" class="hidden">Play again</button>
 </div>
 <div id="pickHint" class="hidden"></div>
 <div id="rotate" class="hidden">Turn your phone sideways for a bigger arena</div>
 
+<div class="overlay hidden" id="shop">
+  <div class="card shopCard">
+    <div class="shopHead"><h1>Shop</h1><span class="coins">🪙 <b id="shopCoins">0</b></span></div>
+    <p>Win card games (up to 25 coins, more if you win with fewer cards) and get 5 coins for every tank you destroy in battle.</p>
+    <h3>Tank skins <small>(battle mode, and your tank in card mode)</small></h3>
+    <div id="skinList" class="shopGrid"></div>
+    <h3>Special cards <small>(card mode: one use per card, play any time, not part of your 5)</small></h3>
+    <div id="spList" class="shopGrid"></div>
+    <button id="shopClose">Back</button>
+  </div>
+</div>
 <div class="overlay" id="menu">
   <div class="card">
     <h1>Iron <span>Arena</span></h1>
     <p>Online tank battles. Join a room below or create your own.</p>
     <div class="modes"><button class="mode on" data-mode="battle">⚔️ Battle mode</button><button class="mode" data-mode="cards">🃏 Card mode</button></div>
     <div id="modeHelp" class="mhelp"></div>
+    <div class="coinRow"><span>🪙 <b id="coinCount">0</b> gold coins</span><button id="shopBtn" class="secondary">🛒 Shop</button></div>
     <label for="name">Your name</label>
     <input id="name" maxlength="14" placeholder="Commander">
     <label for="mapSel" class="battleOnly">Arena for a new room or vs-computer match</label>
@@ -326,7 +358,7 @@ class Host {
   constructor(peer, slot, name, carry, myOldId) {
     this.peer = peer; this.slot = slot; this.name = name; this.map = mapIdx; this.conns = new Map(); this.carry = carry || new Map();
     this.tanks = new Map(); this.shells = []; this.missiles = []; this.events = []; this.tick = 0; this.shellId = 1;
-    const me = this.addTank('host', name); this.restore(me, myOldId);
+    const me = this.addTank('host', name, skinCode(mySkin)); this.restore(me, myOldId);
     peer.on('connection', c => this.onConn(c));
   }
   freeColor() { const used = new Set([...this.tanks.values()].map(t => t.c)); return COLORS.find(c => !used.has(c)) || COLORS[this.tanks.size % COLORS.length]; }
@@ -338,9 +370,9 @@ class Host {
     }
     return best;
   }
-  addTank(id, name) {
+  addTank(id, name, skin) {
     const [x, y] = this.spawnPoint();
-    const t = { id, n: name, c: this.freeColor(), x, y, a: Math.atan2(H / 2 - y, W / 2 - x), ta: 0, hp: MAX_HP, alive: true, rt: 0, cd: 0, k: 0, d: 0, inp: { f: 0, b: 0, l: 0, r: 0, aim: 0, fire: 0 }, shield: 1.5, ms: 0, streak: 0, air: 0, dr: false };
+    const t = { id, n: name, c: skin || this.freeColor(), x, y, a: Math.atan2(H / 2 - y, W / 2 - x), ta: 0, hp: MAX_HP, alive: true, rt: 0, cd: 0, k: 0, d: 0, inp: { f: 0, b: 0, l: 0, r: 0, aim: 0, fire: 0 }, shield: 1.5, ms: 0, streak: 0, air: 0, dr: false };
     t.ta = t.a; this.tanks.set(id, t); return t;
   }
   restore(t, oldId) { const c = oldId && this.carry.get(oldId); if (c) { t.k = c.k; t.d = c.d; t.ms = c.ms || 0; t.streak = c.streak || 0; this.carry.delete(oldId); } }
@@ -357,7 +389,7 @@ class Host {
       if (!m || typeof m !== 'object') return;
       if (m.t === 'hello' && !this.tanks.has(c.peer) && this.conns.has(c.peer)) {
         const name = String(m.n || 'Tank').slice(0, 14);
-        const t = this.addTank(c.peer, name); t.seen = performance.now(); this.restore(t, String(m.prev || ''));
+        const t = this.addTank(c.peer, name, skinCode(String(m.sk || ''))); t.seen = performance.now(); this.restore(t, String(m.prev || ''));
         c.send({ t: 'welcome', id: c.peer });
         this.feed(name + ' joined');
       } else if (m.t === 'ms') {
@@ -563,6 +595,59 @@ class Host {
   broadcast(snap) { for (const c of this.conns.values()) if (c.open && this.tanks.has(c.peer)) { try { c.send(snap); } catch (e) {} } }
 }
 
+// ---------- coins, skins and the shop (saved in this browser) ----------
+const SKINS = {
+  stealth: { name: 'Stealth', price: 40, base: '#2b2d42', css: '#2b2d42', deco: 'stripe', d: '#ef233c' },
+  ice:     { name: 'Ice',     price: 40, base: '#bde0fe', css: '#bde0fe', deco: 'stripe', d: '#ffffff' },
+  camo:    { name: 'Camo',    price: 50, base: '#5a7a3a', css: '#5a7a3a', deco: 'camo' },
+  gold:    { name: 'Gold',    price: 75, base: '#ffcc33', css: '#ffcc33', deco: 'shine' },
+  lava:    { name: 'Lava',    price: 90, base: 'lava', css: '#ff5a1f', deco: 'cracks' },
+  galaxy:  { name: 'Galaxy',  price: 120, base: '#3c096c', css: '#7b2cbf', deco: 'stars' },
+  rainbow: { name: 'Rainbow', price: 150, base: 'rainbow', css: '#c77dff', deco: 'shine' },
+};
+const SPECIALS = {
+  meteor:   { name: 'Meteor',      icon: '☄️', price: 60, dmg: 50, r: 5, desc: '50 damage, nothing blocks it' },
+  fullheal: { name: 'Full Repair', icon: '💖', price: 60, r: 5, desc: 'Back to full health' },
+  timewarp: { name: 'Time Warp',   icon: '⏳', price: 45, r: 5, desc: 'Take an extra turn' },
+  thief:    { name: 'Thief',       icon: '🦹', price: 35, r: 5, desc: 'Steal their best card' },
+  lucky:    { name: 'Lucky Draw',  icon: '🍀', price: 30, r: 5, desc: 'Your hand becomes rare cards' },
+};
+const anyCard = k => CARDS[k] || SPECIALS[k];
+const wallet = {
+  get(k, d) { try { const v = JSON.parse(localStorage.getItem('ia-' + k)); return v == null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('ia-' + k, JSON.stringify(v)); } catch (e) {} },
+};
+let coins = wallet.get('coins', 0), ownedSkins = wallet.get('skins', []), mySkin = wallet.get('skin', ''), inv = wallet.get('inv', {});
+if (!SKINS[mySkin] || !ownedSkins.includes(mySkin)) mySkin = '';
+function saveWallet() { wallet.set('coins', coins); wallet.set('skins', ownedSkins); wallet.set('skin', mySkin); wallet.set('inv', inv); updateCoinUi(); }
+let toastT = null;
+function addCoins(n, why) {
+  if (!(n > 0)) return; coins += n; saveWallet();
+  const el = document.getElementById('coinToast'); if (!el) return;
+  el.textContent = '+' + n + ' 🪙' + (why ? '  ' + why : ''); el.classList.remove('hidden'); el.style.opacity = 1;
+  clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; toastT = setTimeout(() => el.classList.add('hidden'), 450); }, 1800);
+}
+function cardWinCoins(played) { return played <= 5 ? 25 : Math.max(5, 25 - 2 * (played - 5)); }
+function skinCode(sk) { return SKINS[sk] ? 'skin:' + sk : ''; }
+function tankFill(c) {
+  if (!c || c.slice(0, 5) !== 'skin:') return c;
+  const sk = SKINS[c.slice(5)]; if (!sk) return '#888'; const t = performance.now() / 1000;
+  if (sk.base === 'rainbow') return `hsl(${(t * 90) % 360},85%,60%)`;
+  if (sk.base === 'lava') return `hsl(${14 + 8 * Math.sin(t * 3)},100%,${48 + 6 * Math.sin(t * 3)}%)`;
+  return sk.base;
+}
+function tankCss(c) { return c && c.slice(0, 5) === 'skin:' ? ((SKINS[c.slice(5)] || {}).css || '#888') : c; }
+function tankDeco(c) { // drawn in the tank body's frame: body is the rect (-16,-12,32,24)
+  if (!c || c.slice(0, 5) !== 'skin:') return; const sk = SKINS[c.slice(5)]; if (!sk) return;
+  ctx.save(); ctx.beginPath(); ctx.rect(-16, -12, 32, 24); ctx.clip();
+  if (sk.deco === 'stripe') { ctx.fillStyle = sk.d; ctx.fillRect(-16, -2.5, 32, 5); }
+  else if (sk.deco === 'camo') { ctx.fillStyle = '#2f4a1f'; for (const [x, y, r] of [[-9, -5, 5], [4, 4, 6], [8, -7, 4], [-5, 7, 3.5]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); } ctx.fillStyle = '#8a9a5b'; ctx.beginPath(); ctx.arc(-1, -1, 3, 0, 7); ctx.fill(); }
+  else if (sk.deco === 'shine') { ctx.fillStyle = 'rgba(255,255,255,.45)'; const x = ((performance.now() / 12) % 70) - 35; ctx.beginPath(); ctx.moveTo(x - 4, -12); ctx.lineTo(x + 4, -12); ctx.lineTo(x - 2, 12); ctx.lineTo(x - 10, 12); ctx.closePath(); ctx.fill(); }
+  else if (sk.deco === 'cracks') { ctx.strokeStyle = '#3a0a00'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-14, -8); ctx.lineTo(-6, -2); ctx.lineTo(-10, 6); ctx.moveTo(2, -11); ctx.lineTo(6, -3); ctx.lineTo(14, 1); ctx.moveTo(4, 11); ctx.lineTo(8, 4); ctx.stroke(); }
+  else if (sk.deco === 'stars') { ctx.fillStyle = '#fff'; const tw = performance.now() / 300; for (const [x, y, i] of [[-11, -7, 0], [-3, 6, 1], [6, -5, 2], [11, 8, 3], [-12, 8, 4], [1, -9, 5]]) { ctx.globalAlpha = 0.5 + 0.5 * Math.sin(tw + i * 1.7); ctx.fillRect(x, y, 1.8, 1.8); } ctx.globalAlpha = 1; }
+  ctx.restore();
+}
+
 // ---------- card mode ----------
 // Rarer cards hit harder. w = how often it is drawn (higher = more common).
 const CARDS = {
@@ -589,15 +674,15 @@ function cardDesc(k) { const c = CARDS[k]; return c.desc || (c.dmg ? c.dmg + ' d
 class CardHost {
   constructor(peer, slot, name, botLevel) {
     this.kind = 'cards'; this.peer = peer; this.slot = slot; this.name = name; this.conns = new Map(); this.seq = 0; this.hb = 0; this.botT = 0;
-    this.players = [{ id: 'host', n: name, seen: 0 }];
+    this.players = [{ id: 'host', n: name, seen: 0, sk: mySkin }];
     this.botLevel = botLevel || null;
     if (botLevel) this.players.push({ id: 'bot', n: '🤖 ' + BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)] });
     peer.on('connection', c => this.onConn(c));
     this.reset();
   }
   reset() {
-    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
-    this.started = this.players.length === 2; this.turn = Math.random() < 0.5 ? 0 : 1; this.winner = null; this.last = null; this.botT = 0;
+    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.played = 0; p.spN = -1; p.extra = false; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
+    this.started = this.players.length === 2; this.turn = Math.random() < 0.5 ? 0 : 1; this.winner = null; this.last = null; this.botT = 0; this.playN = 0;
     this.push();
   }
   onConn(c) {
@@ -610,12 +695,13 @@ class CardHost {
       if (!m || typeof m !== 'object') return;
       const pl = this.players.find(p => p.id === c.peer);
       if (m.t === 'hello' && !pl && this.conns.has(c.peer) && this.players.length < 2) {
-        this.players.push({ id: c.peer, n: String(m.n || 'Player').slice(0, 14), seen: performance.now() });
+        this.players.push({ id: c.peer, n: String(m.n || 'Player').slice(0, 14), seen: performance.now(), sk: SKINS[m.sk] ? String(m.sk) : '' });
         c.send({ t: 'welcome', md: 'cards' });
         this.reset();
       } else if (pl) {
         pl.seen = performance.now();
         if (m.t === 'play') this.play(c.peer, +m.i);
+        else if (m.t === 'sp') this.special(c.peer, String(m.k));
         else if (m.t === 'rematch' && this.winner != null) this.reset();
       }
     });
@@ -635,6 +721,7 @@ class CardHost {
     const pi = this.players.findIndex(p => p.id === id); if (pi !== this.turn) return;
     const p = this.players[pi], o = this.players[1 - pi], key = p.hand[i]; if (!key) return;
     const c = CARDS[key]; let dmg = 0, heal = 0, blocked = false, reflected = false, skip = false;
+    p.played++; this.playN++;
     if (c.dmg) {
       if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, c.dmg); p.hp -= dmg; }
       else if (o.shield && !c.pierce) { o.shield = false; blocked = true; }
@@ -652,19 +739,38 @@ class CardHost {
     else if (p.hp <= 0) this.winner = 1 - pi;
     else if (key === 'peek') {}                                   // free move: still your turn
     else if (o.frozen) { o.frozen = false; skip = true; }         // they skip, you go again
+    else if (p.extra) { p.extra = false; }                        // Time Warp: go again
     else this.turn = 1 - pi;
     this.last = { by: pi, card: key, dmg, heal, blocked, reflected, skip, seq: ++this.seq };
     this.botT = 0;
     this.push();
   }
+  special(id, k) { // bought one-use cards: any time, at most one between two regular plays
+    if (!this.started || this.winner != null || !SPECIALS[k]) return;
+    const pi = this.players.findIndex(p => p.id === id); if (pi < 0) return;
+    const p = this.players[pi], o = this.players[1 - pi]; if (p.spN === this.playN) return;
+    p.spN = this.playN; let dmg = 0, heal = 0;
+    if (k === 'meteor') { dmg = Math.min(o.hp, SPECIALS.meteor.dmg); o.hp -= dmg; }
+    if (k === 'fullheal') { heal = CARD_HP - p.hp; p.hp = CARD_HP; }
+    if (k === 'timewarp') { if (this.turn === pi) p.extra = true; else this.turn = pi; }
+    if (k === 'lucky') { p.hand = p.hand.map(() => { let x; do x = drawCardKey(); while (CARDS[x].r < 3); return x; }); p.fresh = -1; }
+    if (k === 'thief') {
+      const val = x => (CARDS[x].dmg || 0) + (CARDS[x].heal || 0) + CARDS[x].r * 6;
+      let bi = 0, wi = 0; o.hand.forEach((x, i) => { if (val(x) > val(o.hand[bi])) bi = i; }); p.hand.forEach((x, i) => { if (val(x) < val(p.hand[wi])) wi = i; });
+      p.hand[wi] = o.hand[bi]; p.fresh = wi; o.hand[bi] = drawCardKey();
+    }
+    if (o.hp <= 0) this.winner = pi;
+    this.last = { by: pi, card: k, special: true, dmg, heal, blocked: false, reflected: false, skip: false, seq: ++this.seq };
+    this.botT = 0; this.push();
+  }
   viewFor(id) {
     const pi = Math.max(0, this.players.findIndex(p => p.id === id)), me = this.players[pi], o = this.players[1 - pi];
     return {
       t: 'cs', started: this.started, name: this.name,
-      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft },
-      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, shield: o.shield, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
+      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft, played: me.played, spOk: me.spN !== this.playN, sk: me.sk || '' },
+      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, shield: o.shield, sk: o.sk || '', hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
       myTurn: this.started && this.winner == null && this.turn === pi,
-      last: this.last ? { card: this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
+      last: this.last ? { special: !!this.last.special, card: this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
       over: this.winner == null ? null : (this.winner === pi ? 'win' : 'lose'),
     };
   }
@@ -701,18 +807,20 @@ class CardHost {
   broadcast() {}
 }
 
-let game = 'battle', cardState = null, lastCardSeq = 0, cardFx = [], menuMode = 'battle';
+let game = 'battle', cardState = null, lastCardSeq = 0, cardFx = [], menuMode = 'battle', wonSeq = -1, lastReward = 0, lastK = null;
 function onCardState(st) {
   cardState = st; lastSnapT = performance.now();
   if (st.last && st.last.seq !== lastCardSeq) {
     if (lastCardSeq || st.last.seq === 1) cardFx.push({ ...st.last, t: 0 });
     lastCardSeq = st.last.seq;
+    if (st.last.special && st.last.mine && inv[st.last.card] > 0) { inv[st.last.card]--; saveWallet(); }
   }
+  if (st.over === 'win' && st.last && wonSeq !== st.last.seq) { wonSeq = st.last.seq; lastReward = cardWinCoins(st.me.played || 0); addCoins(lastReward, 'for winning'); }
   if (!st.last) lastCardSeq = 0;
   renderCardUI();
 }
 function sendCardAction(m) {
-  if (role === 'host' && host && host.kind === 'cards') { if (m.t === 'play') host.play('host', m.i); else if (m.t === 'rematch' && host.winner != null) host.reset(); }
+  if (role === 'host' && host && host.kind === 'cards') { if (m.t === 'play') host.play('host', m.i); else if (m.t === 'sp') host.special('host', m.k); else if (m.t === 'rematch' && host.winner != null) host.reset(); }
   else if (conn && conn.open) { try { conn.send(m); } catch (e) {} }
 }
 let lastHandKey = '';
@@ -721,12 +829,13 @@ function renderCardUI() {
   const status = $('cardStatus');
   let txt, turn = false;
   if (!st.started) txt = solo ? 'Shuffling…' : 'Waiting for an opponent to join… (share the invite link)';
-  else if (st.over === 'win') txt = '🏆 You win!';
+  else if (st.over === 'win') txt = '🏆 You win! +' + lastReward + ' 🪙 (' + (st.me.played || 0) + ' cards played)';
   else if (st.over === 'lose') txt = 'You lost. ' + (st.opp ? st.opp.n : 'Your opponent') + ' wins.';
   else if (st.myTurn) { txt = 'Your turn: play a card'; turn = true; }
   else txt = (st.opp ? st.opp.n : 'Opponent') + ' is choosing a card…';
   status.textContent = txt; status.classList.toggle('turn', turn);
   $('rematchBtn').classList.toggle('hidden', !st.over);
+  renderSpecials(st);
   const key = st.me.hand.join() + '|' + (st.last ? st.last.seq : 0) + '|' + (st.myTurn ? 1 : 0) + '|' + (st.started ? 1 : 0);
   if (key === lastHandKey) return; lastHandKey = key;
   const hand = $('hand'); hand.textContent = '';
@@ -740,6 +849,20 @@ function renderCardUI() {
   });
 }
 $('rematchBtn').onclick = () => sendCardAction({ t: 'rematch' });
+let lastSpKey = '';
+function renderSpecials(st) {
+  const ok = st.started && !st.over && st.me.spOk;
+  const keys = Object.keys(SPECIALS).filter(k => inv[k] > 0);
+  const key = keys.map(k => k + inv[k]).join() + '|' + ok;
+  if (key === lastSpKey) return; lastSpKey = key;
+  const box = $('specials'); box.textContent = '';
+  for (const k of keys) {
+    const c = SPECIALS[k], b = document.createElement('button');
+    b.textContent = c.icon + ' ' + c.name + (inv[k] > 1 ? ' ×' + inv[k] : ''); b.title = c.desc; b.disabled = !ok;
+    b.onclick = () => { if (b.disabled) return; for (const x of box.children) x.disabled = true; sendCardAction({ t: 'sp', k }); };
+    box.appendChild(b);
+  }
+}
 
 function cardTankPos() { // left = me, right = opponent, in arena coordinates
   return { me: [330, 380], opp: [W - 330, 380] };
@@ -771,8 +894,8 @@ function drawCardScene(dt) {
     ctx.fillStyle = hp > 50 ? '#80ed99' : hp > 25 ? '#fee440' : '#ff6b6b'; ctx.fillRect(x - bw / 2, y - 135, bw * hp / CARD_HP, 26);
     ctx.fillStyle = '#0b0f16'; ctx.font = '700 20px system-ui'; ctx.textBaseline = 'middle'; ctx.fillText(hp + ' / ' + CARD_HP, x, y - 122);
   };
-  big(P.me, st.me, '#4cc9f0', 0, true);
-  big(P.opp, st.opp, '#ff6b6b', Math.PI, false);
+  big(P.me, st.me, skinCode(st.me.sk) || '#4cc9f0', 0, true);
+  big(P.opp, st.opp, (st.opp && skinCode(st.opp.sk)) || '#ff6b6b', Math.PI, false);
   // opponent's hidden hand
   if (st.opp) for (let i = 0; i < st.opp.count; i++) {
     const cx = P.opp[0] - (st.opp.count - 1) * 22 + i * 44, cy = P.opp[1] + 170;
@@ -786,7 +909,7 @@ function drawCardScene(dt) {
   // card animations
   for (const f of cardFx) {
     f.t += dt;
-    const c = CARDS[f.card], from = f.mine ? P.me : P.opp, to0 = f.mine ? P.opp : P.me, to = f.reflected ? from : to0;
+    const c = anyCard(f.card), from = f.mine ? P.me : P.opp, to0 = f.mine ? P.opp : P.me, to = f.reflected ? from : to0;
     if (c.dmg) {
       const fly = 0.7, p = Math.min(1, f.t / fly);
       if (p < 1) {
@@ -816,11 +939,11 @@ function drawCardScene(dt) {
   cardFx = cardFx.filter(f => f.t < 2);
   // what was just played (text)
   if (st.last) {
-    const c = CARDS[st.last.card];
+    const c = anyCard(st.last.card);
     ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '600 24px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const who = st.last.mine ? 'You' : (st.opp ? st.opp.n : 'Opponent');
     const L = st.last, tail = L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '';
-    ctx.fillText(who + ' played ' + c.icon + ' ' + c.name + tail, W / 2, 120);
+    ctx.fillText(who + (st.last.special ? ' used special ' : ' played ') + c.icon + ' ' + c.name + tail, W / 2, 120);
   }
 }
 
@@ -961,12 +1084,12 @@ function drawTank(t, me) {
   if (t.sh) { ctx.strokeStyle = 'rgba(120,200,255,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, TANK_R + 5, 0, 7); ctx.stroke(); }
   ctx.save(); ctx.rotate(t.a);
   ctx.fillStyle = '#20262f'; ctx.fillRect(-20, -17, 40, 8); ctx.fillRect(-20, 9, 40, 8); // treads
-  ctx.fillStyle = t.c; ctx.fillRect(-16, -12, 32, 24);
+  ctx.fillStyle = tankFill(t.c); ctx.fillRect(-16, -12, 32, 24); tankDeco(t.c);
   ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(10, -12, 6, 24);
   ctx.restore();
   ctx.save(); ctx.rotate(t.ta);
   ctx.fillStyle = '#2a2f38'; ctx.fillRect(4, -3.5, 26, 7);
-  ctx.fillStyle = t.c; ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill();
+  ctx.fillStyle = tankFill(t.c); ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill();
   ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.restore();
   ctx.restore();
@@ -987,7 +1110,7 @@ function updateBoard() {
   const head = document.createElement('div'); head.innerHTML = '<b>Players (' + rows.length + ')</b><b>K / D</b>'; board.appendChild(head);
   for (const r of rows) {
     const d = document.createElement('div');
-    const n = document.createElement('span'); n.textContent = (r.id === myId ? '▶ ' : '') + r.n; n.style.color = r.c;
+    const n = document.createElement('span'); n.textContent = (r.id === myId ? '▶ ' : '') + r.n; n.style.color = tankCss(r.c);
     const sc = document.createElement('span'); sc.textContent = r.k + ' / ' + r.d;
     d.append(n, sc); board.appendChild(d);
   }
@@ -1033,6 +1156,10 @@ let lastDt = 0;
 function frame(now) { tick(now); if (game === 'cards') { drawCardScene(lastDt); requestAnimationFrame(frame); return; } draw(); drawSticks(); updateBoard(); $('rotate').classList.toggle('hidden', !(touch.used && role && innerHeight > innerWidth)); updateMissileUi(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
 function housekeeping(now) {
+  if (game === 'battle' && role) { // 5 coins for every tank you destroy
+    const me = ((currentState() || { tanks: [] }).tanks || []).find(t => t.id === myId);
+    if (me) { if (lastK != null && me.k > lastK) addCoins(5 * (me.k - lastK), 'for a kill'); lastK = me.k; }
+  }
   if (role === 'host') host.reap();
   if (role === 'client' && lastSnapT && now - lastSnapT > 4000) hostLost();
 }
@@ -1154,11 +1281,39 @@ function setMenuMode(m) {
 for (const b of document.querySelectorAll('.mode')) b.onclick = () => setMenuMode(b.dataset.mode);
 try { setMenuMode(localStorage.getItem('ia-mode') || 'battle'); } catch (e) { setMenuMode('battle'); }
 function enterGame(kind) {
-  game = kind; cardState = null; lastCardSeq = 0; cardFx = []; lastHandKey = '';
+  game = kind; cardState = null; lastCardSeq = 0; cardFx = []; lastHandKey = ''; lastSpKey = ''; wonSeq = -1; lastK = null;
   $('cardUI').classList.toggle('hidden', kind !== 'cards');
   $('board').classList.toggle('hidden', kind === 'cards');
   $('feed').classList.toggle('hidden', kind === 'cards');
 }
+function updateCoinUi() { const a = document.getElementById('coinCount'), b = document.getElementById('shopCoins'); if (a) a.textContent = coins; if (b) b.textContent = coins; }
+function renderShop() {
+  updateCoinUi();
+  const mk = (cls, txt) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; return d; };
+  const sl = $('skinList'); sl.textContent = '';
+  for (const k of ['', ...Object.keys(SKINS)]) {
+    const sk = SKINS[k], it = document.createElement('div'); it.className = 'item' + (mySkin === k ? ' on' : '');
+    const sw = document.createElement('div'); sw.className = 'sw';
+    sw.style.background = !k ? 'linear-gradient(90deg,#4cc9f0,#ffb627,#f15bb5)' : sk.base === 'rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : sk.base === 'lava' ? 'linear-gradient(135deg,#ff2e00,#ff9f1c 50%,#3a0a00)' : sk.deco === 'stripe' ? `linear-gradient(${sk.base} 42%,${sk.d} 42% 58%,${sk.base} 58%)` : sk.deco === 'camo' ? 'radial-gradient(circle at 30% 40%,#2f4a1f 22%,transparent 23%),radial-gradient(circle at 70% 65%,#2f4a1f 25%,transparent 26%),#5a7a3a' : sk.deco === 'stars' ? 'radial-gradient(circle at 25% 30%,#fff 4%,transparent 5%),radial-gradient(circle at 70% 60%,#fff 4%,transparent 5%),#3c096c' : sk.base;
+    it.append(sw, mk('nm', k ? sk.name : 'Classic'), mk('ds', k ? '' : 'A random color each match'));
+    const owned = !k || ownedSkins.includes(k), b = document.createElement('button');
+    if (mySkin === k) { b.textContent = 'Using ✓'; b.disabled = true; b.className = 'secondary'; }
+    else if (owned) { b.textContent = 'Use'; b.onclick = () => { mySkin = k; saveWallet(); renderShop(); }; }
+    else { b.textContent = 'Buy · 🪙 ' + sk.price; b.disabled = coins < sk.price; b.onclick = () => { if (coins < sk.price) return; coins -= sk.price; ownedSkins.push(k); mySkin = k; saveWallet(); renderShop(); }; }
+    it.appendChild(b); sl.appendChild(it);
+  }
+  const pl = $('spList'); pl.textContent = '';
+  for (const [k, c] of Object.entries(SPECIALS)) {
+    const it = document.createElement('div'); it.className = 'item';
+    it.append(mk('ic', c.icon), mk('nm', c.name), mk('ds', c.desc), mk('own', inv[k] > 0 ? 'You have ' + inv[k] : ''));
+    const b = document.createElement('button'); b.textContent = 'Buy · 🪙 ' + c.price; b.disabled = coins < c.price;
+    b.onclick = () => { if (coins < c.price) return; coins -= c.price; inv[k] = (inv[k] || 0) + 1; saveWallet(); renderShop(); };
+    it.appendChild(b); pl.appendChild(it);
+  }
+}
+$('shopBtn').onclick = () => { renderShop(); $('menu').classList.add('hidden'); $('shop').classList.remove('hidden'); };
+$('shopClose').onclick = () => { $('shop').classList.add('hidden'); $('menu').classList.remove('hidden'); };
+updateCoinUi();
 function setBusy(b) { $('createBtn').disabled = b; $('soloBtn').disabled = b; for (const x of document.querySelectorAll('.room button')) x.disabled = b || x.textContent === 'Full'; }
 $('copyBtn').onclick = async () => {
   const link = inviteLink(roomSlot);
@@ -1209,7 +1364,7 @@ function joinRoom(slot, opts = {}) {
     peer.on('error', onErr);
     const to = setTimeout(() => fail('timeout'), 12000);
     c = peer.connect(slotId(slot), { reliable: true, serialization: 'json' });
-    c.on('open', () => { c.send({ t: 'hello', n: name, prev: peer.id }); });
+    c.on('open', () => { c.send({ t: 'hello', n: name, prev: peer.id, sk: mySkin }); });
     c.on('data', m => {
       if (!m) return;
       if (m.t === 'welcome' && !settled) {
