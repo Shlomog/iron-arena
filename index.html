@@ -618,7 +618,9 @@ const SPECIALS = { // bought in the shop; one use each, played any time
   dragon:     { name: 'Dragon',       icon: '🐉', price: 100, dmg: 40, r: 5, desc: '40 damage now, then burns them 10 on each of their next 3 turns' },
   lifeswap:   { name: 'Life Swap',    icon: '🔄', price: 120, r: 5, desc: 'Swap health with your opponent' },
 };
-const anyCard = k => CARDS[k] || SPECIALS[k];
+const SECRET_CARDS = new Set(['shield', 'mirror']); // opponent only sees "played a card"
+const SECRET_CARD = { name: 'a card', icon: '🂠', r: 1 };
+const anyCard = k => CARDS[k] || SPECIALS[k] || SECRET_CARD;
 const wallet = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem('ia-' + k)); return v == null ? d : v; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('ia-' + k, JSON.stringify(v)); } catch (e) {} },
@@ -664,7 +666,7 @@ const CARDS = {
   scramble: { name: 'Scramble',    icon: '🔀', w: 6, r: 2, rar: 'Uncommon', desc: 'Swap their whole hand' },
   missile:  { name: 'Missile',     icon: '🚀', dmg: 25, w: 11, r: 3, rar: 'Rare' },
   drain:    { name: 'Life Drain',  icon: '🧛', dmg: 15, drain: true, w: 7, r: 3, rar: 'Rare', desc: '15 damage, heal 15' },
-  shield:   { name: 'Shield',      icon: '🛡️', w: 6, r: 3, rar: 'Rare', desc: 'Blocks next attack' },
+  shield:   { name: 'Shield',      icon: '🛡️', w: 6, r: 3, rar: 'Rare', desc: 'Secretly blocks next attack' },
   mirror:   { name: 'Mirror',      icon: '🪞', w: 4, r: 4, rar: 'Epic', desc: 'Secretly bounce next attack back' },
   freeze:   { name: 'Freeze',      icon: '❄️', w: 4, r: 4, rar: 'Epic', desc: 'They skip a turn' },
   bomb:     { name: 'Bomb',        icon: '💣', dmg: 35, w: 6, r: 4, rar: 'Epic' },
@@ -789,9 +791,9 @@ class CardHost {
     return {
       t: 'cs', started: this.started, name: this.name,
       me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft, played: me.played, boost: me.boost, immune: me.immune, burn: me.burn, extra: me.extra, spOk: me.spN !== this.playN, sk: me.sk || '' },
-      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, shield: o.shield, sk: o.sk || '', boost: o.boost, immune: o.immune, burn: o.burn, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
+      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, sk: o.sk || '', boost: o.boost, immune: o.immune, burn: o.burn, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
       myTurn: this.started && this.winner == null && this.turn === pi,
-      last: this.last ? { special: !!this.last.special, card: this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, swapped: !!this.last.swapped, burn: this.last.burn || 0, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
+      last: this.last ? { special: !!this.last.special, card: (this.last.by !== pi && SECRET_CARDS.has(this.last.card)) ? 'secret' : this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, swapped: !!this.last.swapped, burn: this.last.burn || 0, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
       over: this.winner == null ? null : (this.winner === pi ? 'win' : 'lose'),
     };
   }
@@ -804,10 +806,9 @@ class CardHost {
     if (this.botLevel === 'easy') return Math.floor(Math.random() * h.length);
     const idx = k => h.indexOf(k);
     const hits = h.map((k, i) => [i, CARDS[k].dmg || 0, !!CARDS[k].pierce]).filter(x => x[1] > 0);
-    const real = hits.filter(x => x[2] || !o.shield).sort((a, b) => b[1] - a[1]);
+    const real = hits.slice().sort((a, b) => b[1] - a[1]); // the player's Shield/Mirror are secret, so the bot can't see them
     if (real.length && real[0][1] >= o.hp) return real[0][0];                                   // finish them
     if (idx('peek') >= 0 && me.peekLeft === 0) return idx('peek');                              // free look
-    if (o.shield && hits.length) { const weak = hits.filter(x => !x[2]).sort((a, b) => a[1] - b[1]); if (weak.length) return weak[0][0]; } // pop the shield cheaply
     if (me.hp <= 50 && idx('medkit') >= 0) return idx('medkit');
     if (me.hp <= 45 && idx('repair') >= 0) return idx('repair');
     if (this.botLevel === 'hard') {
@@ -967,7 +968,7 @@ function drawCardScene(dt) {
     ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '600 24px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const who = st.last.mine ? 'You' : (st.opp ? st.opp.n : 'Opponent');
     const L = st.last, tail = L.swapped ? ': health swapped!' : L.burn ? (L.dmg ? ' for ' + L.dmg : '') + ' (and burned for ' + L.burn + ')' : L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '';
-    ctx.fillText(who + (st.last.special ? ' used special ' : ' played ') + c.icon + ' ' + c.name + tail, W / 2, 120);
+    ctx.fillText(who + (st.last.special ? ' used special ' : ' played ') + (c === SECRET_CARD ? 'a card' : c.icon + ' ' + c.name + tail), W / 2, 120);
   }
 }
 
