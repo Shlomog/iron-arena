@@ -670,8 +670,8 @@ const CARDS = {
   scramble: { name: 'Scramble',    icon: '🔀', w: 6, r: 2, rar: 'Uncommon', desc: 'Swap their whole hand' },
   missile:  { name: 'Missile',     icon: '🚀', dmg: 25, w: 11, r: 3, rar: 'Rare' },
   drain:    { name: 'Life Drain',  icon: '🧛', dmg: 15, drain: true, w: 7, r: 3, rar: 'Rare', desc: '15 damage, heal 15' },
-  shield:   { name: 'Shield',      icon: '🛡️', w: 6, r: 3, rar: 'Rare', desc: 'Secretly blocks next attack' },
-  mirror:   { name: 'Mirror',      icon: '🪞', w: 4, r: 4, rar: 'Epic', desc: 'Secretly bounce next attack back' },
+  shield:   { name: 'Shield',      icon: '🛡️', w: 6, r: 3, rar: 'Rare', desc: 'Secretly blocks their next card' },
+  mirror:   { name: 'Mirror',      icon: '🪞', w: 4, r: 4, rar: 'Epic', desc: 'Secretly bounces their next card back' },
   freeze:   { name: 'Freeze',      icon: '❄️', w: 4, r: 4, rar: 'Epic', desc: 'They skip a turn' },
   bomb:     { name: 'Bomb',        icon: '💣', dmg: 35, w: 6, r: 4, rar: 'Epic' },
   medkit:   { name: 'Med Kit',     icon: '❤️', heal: 35, w: 3, r: 4, rar: 'Epic' },
@@ -738,17 +738,23 @@ class CardHost {
     if (base && p.boost > 0) { base *= 2; p.boost--; }               // Overdrive
     if (base) {
       if (o.immune > 0) blocked = true;                                // Force Field stops everything
-      else if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, base); p.hp -= dmg; }
+      else if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, base); p.hp -= dmg; if (c.drain) { heal = Math.min(c.dmg, CARD_HP - o.hp); o.hp += heal; } }
       else if (o.shield && !c.pierce) { o.shield = false; blocked = true; }
-      else { dmg = Math.min(o.hp, base); o.hp -= dmg; if (c.drain) heal = Math.min(c.dmg, CARD_HP - p.hp); }
+      else { dmg = Math.min(o.hp, base); o.hp -= dmg; if (c.drain) { heal = Math.min(c.dmg, CARD_HP - p.hp); p.hp += heal; } }
+    } else if (key !== 'shield' && key !== 'mirror') {
+      // a hidden Mirror bounces any other card back to its player's opponent; a hidden Shield cancels it
+      if (o.mirror) { o.mirror = false; reflected = true; } else if (o.shield) { o.shield = false; blocked = true; }
     }
-    if (c.heal) heal = Math.min(c.heal, CARD_HP - p.hp);
-    p.hp += heal;
+    const gets = reflected ? o : p, other = reflected ? p : o;      // who gets the card's effect, and who it hits
+    if (!blocked) {
+      if (c.heal) { heal = Math.min(c.heal, CARD_HP - gets.hp); gets.hp += heal; }
+      if (key === 'freeze') { if (reflected) o.extra++; else o.frozen = true; }   // bounced Freeze: they get an extra turn
+      if (key === 'scramble') { other.hand = other.hand.map(() => drawCardKey()); other.fresh = -1; }
+      if (key === 'peek') gets.peekLeft = 2;
+    }
     if (key === 'shield') p.shield = true;
     if (key === 'mirror') p.mirror = true;
-    if (key === 'freeze') o.frozen = true;
-    if (key === 'scramble') { o.hand = o.hand.map(() => drawCardKey()); o.fresh = -1; }
-    if (key === 'peek') p.peekLeft = 2; else if (p.peekLeft > 0) p.peekLeft--;
+    if (key !== 'peek' && p.peekLeft > 0) p.peekLeft--;
     if (key !== 'peek') {
       if (o.immune > 0) o.immune--;                                    // one of the protected turns used up
       if (p.burn > 0) { p.burn--; if (p.immune <= 0) { burn = Math.min(p.hp, 10); p.hp -= burn; } } // Dragon burn
@@ -984,7 +990,7 @@ function drawCardScene(dt) {
           ctx.beginPath(); ctx.arc(to[0], to[1], R * (0.4 + q * 0.8), 0, 7); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.font = '800 44px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(f.blocked ? 'BLOCKED' : (f.reflected ? '🪞 -' : '-') + f.dmg, to[0], to[1] - 190 - q * 40);
-          if (f.heal) { ctx.fillStyle = '#80ed99'; ctx.fillText('+' + f.heal, from[0], from[1] - 190 - q * 40); }
+          if (f.heal) { const hp = f.reflected ? to0 : from; ctx.fillStyle = '#80ed99'; ctx.fillText('+' + f.heal, hp[0], hp[1] - 190 - q * 40); }
         }
       }
     } else {
@@ -992,7 +998,9 @@ function drawCardScene(dt) {
       if (q < 1) {
         ctx.font = '70px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.globalAlpha = 1 - q;
         ctx.fillText(c.icon, from[0], from[1] - 60 - q * 60);
-        if (f.heal) { ctx.fillStyle = '#80ed99'; ctx.font = '800 44px system-ui'; ctx.fillText('+' + f.heal, from[0], from[1] - 190 - q * 40); }
+        const hp = f.reflected ? to0 : from;
+        if (f.heal) { ctx.fillStyle = '#80ed99'; ctx.font = '800 44px system-ui'; ctx.fillText('+' + f.heal, hp[0], hp[1] - 190 - q * 40); }
+        if (f.blocked || (f.reflected && !f.heal)) { ctx.fillStyle = '#fff'; ctx.font = '800 44px system-ui'; ctx.fillText(f.blocked ? 'BLOCKED' : '🪞 BOUNCED', to0[0], to0[1] - 190 - q * 40); }
         ctx.globalAlpha = 1;
       }
     }
@@ -1004,7 +1012,7 @@ function drawCardScene(dt) {
     const c = anyCard(st.last.card);
     ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '600 24px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const who = st.last.mine ? 'You' : (st.opp ? st.opp.n : 'Opponent');
-    const L = st.last, tail = L.boom ? ' and the ⏰ Time Bomb went off!' : L.swapped ? ': health swapped!' : L.burn ? (L.dmg ? ' for ' + L.dmg : '') + ' (and burned for ' + L.burn + ')' : L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '';
+    const L = st.last, tail = (L.reflected && !L.dmg) ? ': a Mirror bounced it back' + (L.heal ? ' (+' + L.heal + ' to ' + (L.mine ? (st.opp ? st.opp.n : 'them') : 'you') + ')' : '') + '!' : L.boom ? ' and the ⏰ Time Bomb went off!' : L.swapped ? ': health swapped!' : L.burn ? (L.dmg ? ' for ' + L.dmg : '') + ' (and burned for ' + L.burn + ')' : L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '';
     ctx.fillText(who + (st.last.special ? ' used special ' : ' played ') + (c === SECRET_CARD ? 'a card' : c.icon + ' ' + c.name + tail), W / 2, 120);
   }
 }
