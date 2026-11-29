@@ -11,3 +11,7 @@ Controls: W/S or Up/Down drive, A/D or Left/Right turn, mouse aims, click or Spa
 It is one static file (`index.html`), so any static host works (GitHub Pages, Netlify, Cloudflare Pages).
 
 Comeback missile: get destroyed 3 times in a row without a kill and you earn a missile (up to 3 stored). Press M or the red button: your tank lifts off and can't be hit, then click or tap where to drop it. Everything within the blast circle is destroyed. If you don't pick within 6 seconds it drops where your turret points.
+
+Play vs computer: pick 1 to 7 computer tanks and a difficulty (Easy, Normal, Hard) on the main page. Bots steer around walls, aim (harder bots lead moving targets), and use missiles too. Use the Leave button to return to the main page.
+
+Arenas: Crossroads, Maze, Open Field, Fortress and Canyons (or Random). Pick one before creating a room or a vs-computer match; the room list shows each room's arena.

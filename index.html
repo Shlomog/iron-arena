@@ -42,6 +42,11 @@
   .room .rn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .room .rp{font-size:12px;color:var(--muted)}
   .room button{width:auto;margin:0;padding:6px 14px;font-size:14px}
+  select.wide{width:100%;height:42px}
+  .solo{display:flex;gap:8px;margin-top:10px}
+  .solo button{flex:1;margin:0}
+  select{background:#0f141d;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:0 8px;font-size:15px}
+  #leaveBtn{background:#2a3446;color:var(--ink)}
   .empty{font-size:13px;color:var(--muted);padding:8px 2px}
   @media (max-width:820px),(max-height:500px){
     .pill{font-size:11px;padding:5px 8px;border-radius:8px}
@@ -63,7 +68,7 @@
 <canvas id="game"></canvas>
 
 <div id="hud" class="hidden">
-  <div class="pill" id="invite"><span id="roomLabel"></span><button id="copyBtn">Copy invite link</button></div>
+  <div class="pill" id="invite"><span id="roomLabel"></span><button id="copyBtn">Copy invite link</button><button id="leaveBtn" class="secondary">Leave</button></div>
   <div class="pill" id="board"></div>
 </div>
 <div id="feed"></div>
@@ -77,9 +82,16 @@
     <p>Online tank battles. Join a room below or create your own.</p>
     <label for="name">Your name</label>
     <input id="name" maxlength="14" placeholder="Commander">
+    <label for="mapSel">Arena for a new room or vs-computer match</label>
+    <select id="mapSel" class="wide"><option value="r">Random</option></select>
     <div class="roomsHead"><b>Open rooms</b><span id="roomsNote">Looking for rooms…</span></div>
     <div id="rooms"></div>
     <button id="createBtn">Create a new room</button>
+    <div class="solo">
+      <button id="soloBtn" class="secondary">Play vs computer</button>
+      <select id="botCount" aria-label="Number of computer tanks"><option value="1">1 bot</option><option value="2">2 bots</option><option value="3" selected>3 bots</option><option value="4">4 bots</option><option value="5">5 bots</option><option value="7">7 bots</option></select>
+      <select id="botLevel" aria-label="Difficulty"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select>
+    </div>
     <div id="status"></div>
     <div class="help">
       <b>Controls:</b> <kbd>W</kbd><kbd>S</kbd> or <kbd>↑</kbd><kbd>↓</kbd> drive, <kbd>A</kbd><kbd>D</kbd> or <kbd>←</kbd><kbd>→</kbd> turn,
@@ -97,23 +109,53 @@ const W = 1400, H = 900;
 const TANK_R = 18, TANK_SPEED = 170, TURN_SPEED = 3.2;
 const SHELL_SPEED = 540, SHELL_LIFE = 2.2, SHELL_R = 4, FIRE_COOLDOWN = 0.45, MAX_SHELLS = 4;
 const MAX_HP = 3, RESPAWN = 3, MAX_PLAYERS = 16;
+const BOT_LEVELS = {
+  easy:   { err: 0.32, react: 0.7, fireP: 0.35, lead: 0,   speed: 0.6, range: 520, missileWait: 2.5 },
+  normal: { err: 0.13, react: 0.4, fireP: 0.7,  lead: 0.5, speed: 0.85, range: 650, missileWait: 1.6 },
+  hard:   { err: 0.04, react: 0.18, fireP: 1,   lead: 1,   speed: 1,   range: 800, missileWait: 1.0 },
+};
+const BOT_NAMES = ['Rusty', 'Bolt', 'Gizmo', 'Tread', 'Sarge', 'Clank', 'Dozer', 'Sprocket', 'Rivet', 'Piston'];
 const MISSILE_R = 130, AIR_TIME = 6, DESCEND = 1.6, FALL_TIME = 1.2, MAX_MISSILES = 3, STREAK_FOR_MISSILE = 3;
 const TICK = 1 / 60, SNAP_EVERY = 3; // 20 snapshots/sec
 const PREFIX = 'iron-arena-v1-';
 const COLORS = ['#ffb627','#4cc9f0','#f15bb5','#80ed99','#ff6b6b','#c77dff','#fee440','#00f5d4','#ff9f1c','#a0c4ff','#ffadad','#caffbf','#9b5de5','#f4a261','#2ec4b6','#e9c46a'];
 
-// Arena walls (x, y, w, h). Border walls plus a symmetric set of cover blocks.
-const WALLS = [
-  [0,0,W,20],[0,H-20,W,20],[0,0,20,H],[W-20,0,20,H],
-  [300,160,40,220],[W-340,160,40,220],[300,H-380,40,220],[W-340,H-380,40,220],
-  [560,120,280,36],[560,H-156,280,36],
-  [650,330,100,240],
-  [140,430,120,40],[W-260,430,120,40],
-  [470,420,90,60],[W-560,420,90,60],
-  [960,250,40,40],[400,610,40,40],[W-440,250,40,40],[960,610,40,40],
+// Arenas: walls are (x, y, w, h). Every arena also has the border walls.
+const BORDER = [[0,0,W,20],[0,H-20,W,20],[0,0,20,H],[W-20,0,20,H]];
+const MAPS = [
+  { name: 'Crossroads', walls: [
+    [300,160,40,220],[W-340,160,40,220],[300,H-380,40,220],[W-340,H-380,40,220],
+    [560,120,280,36],[560,H-156,280,36],[650,330,100,240],
+    [140,430,120,40],[W-260,430,120,40],[470,420,90,60],[W-560,420,90,60],
+    [960,250,40,40],[400,610,40,40],[W-440,250,40,40],[960,610,40,40]] },
+  { name: 'Maze', walls: [
+    [200,140,30,260],[200,500,30,260],[420,20,30,240],[420,380,30,200],[420,700,30,180],
+    [640,140,30,250],[640,510,30,250],[860,20,30,240],[860,380,30,200],[860,700,30,180],
+    [1080,140,30,260],[1080,500,30,260],[230,370,110,30],[970,500,110,30],
+    [300,600,120,30],[980,270,100,30],[1200,430,90,30],[110,430,90,30]] },
+  { name: 'Open Field', walls: [
+    [300,250,50,50],[1050,250,50,50],[300,600,50,50],[1050,600,50,50],[675,425,50,50],
+    [520,120,40,40],[840,740,40,40],[520,740,40,40],[840,120,40,40]] },
+  { name: 'Fortress', walls: [
+    [500,300,150,30],[750,300,150,30],[500,570,150,30],[750,570,150,30],
+    [500,300,30,110],[500,490,30,110],[870,300,30,110],[870,490,30,110],[685,435,30,30],
+    [120,120,140,30],[120,120,30,140],[W-260,120,140,30],[W-150,120,30,140],
+    [120,H-150,140,30],[120,H-260,30,140],[W-260,H-150,140,30],[W-150,H-260,30,140]] },
+  { name: 'Canyons', walls: [
+    [20,220,480,30],[620,220,420,30],[1160,220,220,30],
+    [140,435,450,30],[810,435,450,30],
+    [20,650,220,30],[360,650,420,30],[900,650,480,30],
+    [690,90,20,60],[690,750,20,60]] },
 ];
-const SPAWNS = [[90,90],[W-90,H-90],[W-90,90],[90,H-90],[W/2,60],[W/2,H-60],[90,H/2],[W-90,H/2],
-  [470,300],[W-470,H-300],[W-470,300],[470,H-300],[200,250],[W-200,H-250],[W-200,250],[200,H-250]];
+let WALLS = [], SPAWNS = [], mapIdx = 0;
+function setMap(i) {
+  mapIdx = MAPS[i] ? i : 0;
+  WALLS = BORDER.concat(MAPS[mapIdx].walls);
+  SPAWNS = [];
+  for (let x = 80; x <= W - 80; x += 70) for (let y = 80; y <= H - 80; y += 70)
+    if (!WALLS.some(w => circleRect(x, y, TANK_R + 14, w))) SPAWNS.push([x, y]);
+}
+setMap(0);
 
 // ---------- dom ----------
 const $ = id => document.getElementById(id);
@@ -252,7 +294,7 @@ function pointInWall(x, y) {
 
 class Host {
   constructor(peer, slot, name, carry, myOldId) {
-    this.peer = peer; this.slot = slot; this.name = name; this.conns = new Map(); this.carry = carry || new Map();
+    this.peer = peer; this.slot = slot; this.name = name; this.map = mapIdx; this.conns = new Map(); this.carry = carry || new Map();
     this.tanks = new Map(); this.shells = []; this.missiles = []; this.events = []; this.tick = 0; this.shellId = 1;
     const me = this.addTank('host', name); this.restore(me, myOldId);
     peer.on('connection', c => this.onConn(c));
@@ -274,7 +316,7 @@ class Host {
   restore(t, oldId) { const c = oldId && this.carry.get(oldId); if (c) { t.k = c.k; t.d = c.d; t.ms = c.ms || 0; t.streak = c.streak || 0; this.carry.delete(oldId); } }
   onConn(c) {
     if (c.metadata && c.metadata.probe) { // lobby asking "who is in this room?"
-      c.on('open', () => { try { c.send({ t: 'info', n: this.name, p: this.tanks.size, max: MAX_PLAYERS }); } catch (e) {} setTimeout(() => { try { c.close(); } catch (e) {} }, 1500); });
+      c.on('open', () => { try { c.send({ t: 'info', n: this.name, p: this.tanks.size, max: MAX_PLAYERS, mp: this.map }); } catch (e) {} setTimeout(() => { try { c.close(); } catch (e) {} }, 1500); });
       return;
     }
     c.on('open', () => {
@@ -310,6 +352,68 @@ class Host {
     for (const c of [...this.conns.values()]) { const t = this.tanks.get(c.peer); if (t && now - t.seen > 6000) { try { c.close(); } catch (e) {} c._drop(); } }
   }
   feed(text) { this.events.push({ k: 'feed', text }); }
+  addBot(lvl) {
+    this.botN = (this.botN || 0) + 1;
+    const t = this.addTank('bot' + this.botN, '🤖 ' + BOT_NAMES[(this.botN - 1) % BOT_NAMES.length]);
+    t.bot = { lvl: BOT_LEVELS[lvl] ? lvl : 'normal', strafe: Math.random() < 0.5 ? 1 : -1, st: 1, detour: 0, dAng: 0, chk: 0, cx: t.x, cy: t.y, react: 0, noise: 0, airT: 0, wander: Math.random() * 6 };
+    return t;
+  }
+  los(x1, y1, x2, y2) {
+    const d = Math.hypot(x2 - x1, y2 - y1), n = Math.ceil(d / 12);
+    for (let k = 1; k < n; k++) if (pointInWall(x1 + (x2 - x1) * k / n, y1 + (y2 - y1) * k / n)) return false;
+    return true;
+  }
+  pickTarget(t) {
+    let best = null, bs = 1e9;
+    for (const o of this.tanks.values()) {
+      if (o === t || !o.alive || o.air > 0) continue;
+      let sc = Math.hypot(o.x - t.x, o.y - t.y) * (o.bot ? 1.4 : 1); // bots prefer people
+      if (this.los(t.x, t.y, o.x, o.y)) sc -= 200;
+      if (sc < bs) { bs = sc; best = o; }
+    }
+    return best;
+  }
+  thinkBot(t, dt) {
+    const b = t.bot, L = BOT_LEVELS[b.lvl];
+    const inp = { f: 0, b: 0, l: 0, r: 0, aim: t.ta, fire: 0, mv: null, mm: 0 };
+    const tg = this.pickTarget(t);
+    if (t.air > 0) { // flying with a missile: pick a target after a moment
+      b.airT += dt;
+      if (!t.dr && b.airT > L.missileWait) {
+        if (tg) { const lead = L.lead * FALL_TIME; this.missileDrop(t.id, tg.x + (tg.vx || 0) * lead, tg.y + (tg.vy || 0) * lead); }
+        else this.missileDrop(t.id, W / 2, H / 2);
+      }
+      t.inp = inp; return;
+    }
+    b.airT = 0;
+    if (t.ms > 0 && tg && Math.random() < dt * 0.4) { this.missileUp(t.id); t.inp = inp; return; }
+    let desired;
+    if (!tg) { b.wander += dt * 0.4; desired = Math.atan2(H / 2 - t.y, W / 2 - t.x) + Math.sin(b.wander) * 1.2; }
+    else {
+      const dx = tg.x - t.x, dy = tg.y - t.y, dist = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+      const see = this.los(t.x, t.y, tg.x, tg.y);
+      // aim, with reaction time, aiming error and (on harder levels) leading a moving target
+      b.react -= dt;
+      if (b.react <= 0) { b.react = L.react * (0.6 + Math.random() * 0.8); b.noise = (Math.random() * 2 - 1) * L.err; }
+      const tt = dist / SHELL_SPEED * L.lead;
+      inp.aim = Math.atan2(tg.y + (tg.vy || 0) * tt - t.y, tg.x + (tg.vx || 0) * tt - t.x) + b.noise;
+      if (see && dist < L.range && Math.random() < L.fireP * dt * 8) inp.fire = 1;
+      // move: close in when far or hidden, circle when in a good spot, back off when too close
+      b.st -= dt; if (b.st <= 0) { b.strafe *= -1; b.st = 1.2 + Math.random() * 2.2; }
+      if (!see || dist > 430) desired = ang;
+      else if (dist < 190) desired = ang + Math.PI + b.strafe * 0.5;
+      else desired = ang + b.strafe * Math.PI / 2;
+    }
+    if (b.detour > 0) { b.detour -= dt; desired = b.dAng; }
+    // steer around walls
+    const clear = a => { for (const r of [30, 55]) { const px = t.x + Math.cos(a) * r, py = t.y + Math.sin(a) * r; if (px < 30 || py < 30 || px > W - 30 || py > H - 30) return false; for (const w of WALLS) if (circleRect(px, py, TANK_R, w)) return false; } return true; };
+    if (!clear(desired)) { for (const off of [0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5]) { const a = desired + off * b.strafe; if (clear(a)) { desired = a; break; } } }
+    // unstick
+    b.chk -= dt;
+    if (b.chk <= 0) { if (Math.hypot(t.x - b.cx, t.y - b.cy) < 18 && b.detour <= 0) { b.detour = 0.9; b.dAng = Math.random() * Math.PI * 2; } b.chk = 1; b.cx = t.x; b.cy = t.y; }
+    inp.mv = desired; inp.mm = L.speed;
+    t.inp = inp;
+  }
   kill(t, killer, how) {
     t.hp = 0; t.alive = false; t.rt = RESPAWN; t.d++; t.air = 0; t.dr = false;
     if (killer && killer !== t) { killer.k++; killer.streak = 0; this.feed(killer.n + (how === 'missile' ? "'s missile destroyed " : ' destroyed ') + t.n); }
@@ -330,6 +434,7 @@ class Host {
     this.missiles.push({ o: id, x, y, tt: FALL_TIME });
   }
   step(dt) {
+    for (const t of this.tanks.values()) if (t.bot && t.alive) this.thinkBot(t, dt);
     for (const t of this.tanks.values()) {
       if (!t.alive) {
         t.rt -= dt;
@@ -354,9 +459,11 @@ class Host {
         t.a += (i.r - i.l) * TURN_SPEED * dt;
         sp = (i.f - i.b * 0.7) * TANK_SPEED * dt;
       }
+      const ox = t.x, oy = t.y;
       t.x += Math.cos(t.a) * sp; t.y += Math.sin(t.a) * sp;
       t.ta = i.aim; t.cd -= dt; t.shield = Math.max(0, t.shield - dt);
       for (let pass = 0; pass < 2; pass++) for (const w of WALLS) { const p = circleRect(t.x, t.y, TANK_R, w); if (p) { t.x += p[0]; t.y += p[1]; } }
+      t.vx = (t.x - ox) / dt; t.vy = (t.y - oy) / dt;
       if (i.fire && t.cd <= 0 && this.shells.filter(s => s.o === t.id).length < MAX_SHELLS) {
         const bx = t.x + Math.cos(t.ta) * (TANK_R + 10), by = t.y + Math.sin(t.ta) * (TANK_R + 10);
         if (!pointInWall(bx, by)) {
@@ -416,7 +523,7 @@ class Host {
   snapshot() {
     const r = v => Math.round(v * 10) / 10, ra = v => Math.round(v * 100) / 100;
     return {
-      t: 's', tk: this.tick,
+      t: 's', tk: this.tick, mp: this.map,
       p: [...this.tanks.values()].map(t => [t.id, t.n, t.c, r(t.x), r(t.y), ra(t.a), ra(t.ta), t.hp, t.alive ? 1 : 0, t.k, t.d, t.shield > 0 ? 1 : 0, Math.ceil(t.rt), t.ms || 0, t.air > 0 ? Math.round(t.air * 10) / 10 : 0, t.dr ? 1 : 0, t.streak || 0]),
       b: this.shells.map(s => [s.id, r(s.x), r(s.y)]),
       m: this.missiles.map(m => [r(m.x), r(m.y), ra(m.tt)]),
@@ -441,6 +548,7 @@ function decode(s) {
   };
 }
 function onSnapshot(s) {
+  if (typeof s.mp === 'number' && s.mp !== mapIdx) setMap(s.mp);
   snaps.push({ time: performance.now(), d: decode(s) });
   if (snaps.length > 30) snaps.shift();
   for (const e of s.e || []) handleEvent(e);
@@ -675,7 +783,7 @@ function probeSlot(peer, n) {
     peer.on('error', onErr);
     const to = setTimeout(() => finish(null), 7000);
     try { c = peer.connect(slotId(n), { metadata: { probe: 1 }, serialization: 'json' }); } catch (e) { return finish(null); }
-    c.on('data', m => { if (m && m.t === 'info') finish({ slot: n, name: String(m.n || 'Room ' + n).slice(0, 14), players: +m.p || 0, max: +m.max || MAX_PLAYERS }); });
+    c.on('data', m => { if (m && m.t === 'info') finish({ slot: n, name: String(m.n || 'Room ' + n).slice(0, 14), players: +m.p || 0, max: +m.max || MAX_PLAYERS, map: MAPS[m.mp] ? MAPS[m.mp].name : '' }); });
   });
 }
 async function refreshRooms() {
@@ -698,7 +806,7 @@ function renderRooms() {
   if (!rooms.length) { const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'No open rooms right now. Create one and your friends will see it here.'; box.appendChild(e); return; }
   for (const r of rooms) {
     const row = document.createElement('div'); row.className = 'room' + (r.slot === inviteSlot ? ' invited' : '');
-    const n = document.createElement('div'); n.className = 'rn'; n.textContent = r.name + "'s room" + (r.slot === inviteSlot ? '  (invited)' : '');
+    const n = document.createElement('div'); n.className = 'rn'; n.textContent = r.name + "'s room" + (r.map ? ' · ' + r.map : '') + (r.slot === inviteSlot ? '  (invited)' : '');
     const pc = document.createElement('div'); pc.className = 'rp'; pc.textContent = r.players + ' / ' + r.max + ' players';
     const b = document.createElement('button'); b.textContent = r.players >= r.max ? 'Full' : 'Join'; b.disabled = r.players >= r.max;
     b.onclick = () => joinRoom(r.slot);
@@ -706,11 +814,26 @@ function renderRooms() {
   }
 }
 
+let solo = false;
+function startSolo() {
+  const name = myName(); stopProbing(); setStatus(''); setMap(chosenMap());
+  if (menuPeer) { try { menuPeer.destroy(); } catch (e) {} menuPeer = null; }
+  const n = Math.max(1, Math.min(9, +$('botCount').value || 3)), lvl = $('botLevel').value;
+  try { localStorage.setItem('ia-bots', n + ',' + lvl); } catch (e) {}
+  solo = true; role = 'host'; roomSlot = 0; myId = 'host'; snaps = []; lastSnapT = 0;
+  host = new Host({ on() {} }, 0, name);
+  for (let k = 0; k < n; k++) host.addBot(lvl);
+  showGame();
+  handleEvent({ k: 'feed', text: 'Practice match: ' + n + ' computer tank' + (n > 1 ? 's' : '') + ' (' + lvl + ').' });
+}
+try { const [n, l] = (localStorage.getItem('ia-bots') || '').split(','); if (n) $('botCount').value = n; if (l) $('botLevel').value = l; } catch (e) {}
 function showGame() {
   stopProbing();
   $('menu').classList.add('hidden'); $('hud').classList.remove('hidden');
+  $('copyBtn').classList.toggle('hidden', solo);
+  if (solo) { $('roomLabel').textContent = 'Vs computer (' + $('botLevel').value + ') · ' + MAPS[mapIdx].name; return; }
   const r = role === 'host' ? host.name : ((currentState() || { tanks: [] }).tanks.find(t => t.id === 'host') || {}).n;
-  $('roomLabel').textContent = (r ? r + "'s room" : 'Room ' + roomSlot) + (role === 'host' ? ' (you are host)' : '');
+  $('roomLabel').textContent = (r ? r + "'s room" : 'Room ' + roomSlot) + ' · ' + MAPS[mapIdx].name + (role === 'host' ? ' (you are host)' : '');
 }
 function failMenu(msg) {
   role = null; conn = null; migrating = false; lastSnapT = 0; snaps = [];
@@ -719,7 +842,10 @@ function failMenu(msg) {
   history.replaceState(null, '', location.pathname + location.search);
   stopProbing(); refreshRooms();
 }
-function setBusy(b) { $('createBtn').disabled = b; for (const x of document.querySelectorAll('.room button')) x.disabled = b || x.textContent === 'Full'; }
+(() => { const sel = $('mapSel'); MAPS.forEach((m, i) => { const o = document.createElement('option'); o.value = i; o.textContent = m.name; sel.appendChild(o); });
+  try { const v = localStorage.getItem('ia-map'); if (v !== null) sel.value = v; } catch (e) {} })();
+function chosenMap() { const v = $('mapSel').value; try { localStorage.setItem('ia-map', v); } catch (e) {} return v === 'r' ? Math.floor(Math.random() * MAPS.length) : +v; }
+function setBusy(b) { $('createBtn').disabled = b; $('soloBtn').disabled = b; for (const x of document.querySelectorAll('.room button')) x.disabled = b || x.textContent === 'Full'; }
 $('copyBtn').onclick = async () => {
   const link = inviteLink(roomSlot);
   try { await navigator.clipboard.writeText(link); $('copyBtn').textContent = 'Copied!'; }
@@ -743,7 +869,7 @@ function startHost(peer, slot, name, carry, myOldId) {
   showGame(); setStatus('');
 }
 async function createRoom() {
-  const name = myName(); setBusy(true); stopProbing(); setStatus('Opening a room…');
+  const name = myName(); setBusy(true); stopProbing(); setStatus('Opening a room…'); setMap(chosenMap());
   const taken = new Set(lastRooms.map(r => r.slot));
   const order = []; for (let n = 1; n <= SLOTS; n++) if (!taken.has(n)) order.push(n);
   for (const n of order) {
@@ -797,7 +923,13 @@ function hostLost() {
   conn = null; role = 'migrating'; lastSnapT = 0;
   handleEvent({ k: 'feed', text: (oldHost ? oldHost.n : 'The host') + ' left. ' + (successor && successor.id !== myOld ? successor.n + ' is taking over the room…' : 'You are taking over the room…') });
   const deadline = performance.now() + 30000;
-  if (!successor || successor.id === myOld) {
+  if (!successor) { // we never got the player list (just joined): look for whoever took over, else take over ourselves
+    const attempt = () => joinRoom(slot, { retry: true, onFail: () => {
+      openHostPeer(slot).then(p => { startHost(p, slot, name, carry, myOld); handleEvent({ k: 'feed', text: 'You are now hosting this room.' }); })
+        .catch(() => { if (performance.now() < deadline) setTimeout(attempt, 1500); else failMenu('The host left and the room could not be moved. Pick another room or create one.'); });
+    } });
+    setTimeout(attempt, 1500);
+  } else if (successor.id === myOld) {
     if (menuPeer) { try { menuPeer.destroy(); } catch (e) {} menuPeer = null; }
     const attempt = () => openHostPeer(slot).then(p => {
       startHost(p, slot, name, carry, myOld);
@@ -819,6 +951,8 @@ function hostLost() {
 if (typeof Peer === 'undefined') { setStatus('Could not load the networking library. Check your internet connection and reload.'); $('roomsNote').textContent = ''; }
 else refreshRooms();
 $('createBtn').onclick = () => createRoom();
+$('soloBtn').onclick = () => startSolo();
+$('leaveBtn').onclick = () => { location.href = location.pathname + location.search; };
 nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') $('createBtn').click(); });
 
 // test hook
