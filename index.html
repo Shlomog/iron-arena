@@ -72,6 +72,8 @@
   #hand{display:flex;gap:8px;justify-content:center;pointer-events:auto;max-width:100%}
   .pcard{all:unset;box-sizing:border-box;cursor:pointer;width:clamp(52px,min(17vw,20vh),118px);aspect-ratio:3/4;border-radius:10px;background:linear-gradient(160deg,#26324a,#141a26);border:2px solid #3a475e;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px;text-align:center;color:var(--ink);transition:transform .12s;touch-action:manipulation;box-shadow:0 6px 16px rgba(0,0,0,.35)}
   .pcard:hover:not([disabled]){transform:translateY(-6px)}
+  .pcard.fresh{animation:dealIn .45s ease-out}
+  @keyframes dealIn{from{transform:translateY(40px) scale(.8);opacity:0}to{transform:none;opacity:1}}
   .pcard[disabled]{opacity:.55;cursor:default}
   .pcard .ci{font-size:clamp(20px,min(5vw,6vh),38px);line-height:1}
   .pcard .cn{font-weight:700;font-size:clamp(11px,2.4vw,15px)}
@@ -587,7 +589,7 @@ class CardHost {
     this.reset();
   }
   reset() {
-    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.hand = []; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
+    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
     this.started = this.players.length === 2; this.turn = Math.random() < 0.5 ? 0 : 1; this.winner = null; this.last = null; this.botT = 0;
     this.push();
   }
@@ -629,7 +631,7 @@ class CardHost {
     if (c.dmg) { if (o.shield) { o.shield = false; blocked = true; } else { dmg = Math.min(o.hp, c.dmg); o.hp -= dmg; } }
     if (c.heal) { heal = Math.min(c.heal, CARD_HP - p.hp); p.hp += heal; }
     if (key === 'shield') p.shield = true;
-    p.hand.splice(i, 1); p.hand.push(drawCardKey());
+    p.hand[i] = drawCardKey(); p.fresh = i; // new card goes in the same slot
     this.last = { by: pi, card: key, dmg, heal, blocked, seq: ++this.seq };
     if (o.hp <= 0) this.winner = pi; else this.turn = 1 - pi;
     this.botT = 0;
@@ -639,7 +641,7 @@ class CardHost {
     const pi = Math.max(0, this.players.findIndex(p => p.id === id)), me = this.players[pi], o = this.players[1 - pi];
     return {
       t: 'cs', started: this.started, name: this.name,
-      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield },
+      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh },
       opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, shield: o.shield } : null,
       myTurn: this.started && this.winner == null && this.turn === pi,
       last: this.last ? { card: this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, seq: this.last.seq, mine: this.last.by === pi } : null,
@@ -703,7 +705,7 @@ function renderCardUI() {
   const hand = $('hand'); hand.textContent = '';
   st.me.hand.forEach((k, i) => {
     const c = CARDS[k], b = document.createElement('button');
-    b.className = 'pcard r' + c.r; b.disabled = !st.myTurn;
+    b.className = 'pcard r' + c.r + (i === st.me.fresh && st.last && st.last.mine ? ' fresh' : ''); b.disabled = !st.myTurn;
     const parts = [['ci', c.icon], ['cn', c.name], ['cd', cardDesc(k)], ['cr', c.rar]];
     for (const [cl, tx] of parts) { const d = document.createElement('div'); d.className = cl; d.textContent = tx; b.appendChild(d); }
     b.onclick = () => { if (b.disabled) return; b.disabled = true; sendCardAction({ t: 'play', i }); };
