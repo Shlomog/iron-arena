@@ -87,6 +87,9 @@
   .hidden{display:none!important}
   .coinRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 8px;font-size:14px}
   .coinRow b{color:#ffd60a}
+  .coin{display:inline-block;width:1.1em;height:1.1em;border-radius:50%;vertical-align:-.2em;box-sizing:border-box;position:relative;font-style:normal;
+    background:radial-gradient(circle at 35% 30%,#fff6c2 0 12%,#ffd84a 30%,#f5b301 70%,#c98a00);border:.12em solid #a86f00;box-shadow:inset 0 0 0 .09em #ffe27a,0 1px 2px rgba(0,0,0,.4)}
+  .coin::after{content:'$';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:900 .62em/1 system-ui,sans-serif;color:#8a5a00;text-shadow:0 1px 0 #ffe9a0}
   .coinRow button{width:auto;margin:0;padding:7px 14px;font-size:14px}
   .shopCard{width:min(640px,100%);max-height:calc(100vh - 32px);overflow:auto}
   .shopHead{display:flex;justify-content:space-between;align-items:center}
@@ -126,7 +129,7 @@
 
 <div class="overlay hidden" id="shop">
   <div class="card shopCard">
-    <div class="shopHead"><h1>Shop</h1><span class="coins">🪙 <b id="shopCoins">0</b></span></div>
+    <div class="shopHead"><h1>Shop</h1><span class="coins"><i class="coin"></i> <b id="shopCoins">0</b></span></div>
     <p>Win card games (up to 25 coins, more if you win with fewer cards) and get 5 coins for every tank you destroy in battle.</p>
     <h3>Tank skins <small>(battle mode, and your tank in card mode)</small></h3>
     <div id="skinList" class="shopGrid"></div>
@@ -141,7 +144,7 @@
     <p>Online tank battles. Join a room below or create your own.</p>
     <div class="modes"><button class="mode on" data-mode="battle">⚔️ Battle mode</button><button class="mode" data-mode="cards">🃏 Card mode</button></div>
     <div id="modeHelp" class="mhelp"></div>
-    <div class="coinRow"><span>🪙 <b id="coinCount">0</b> gold coins</span><button id="shopBtn" class="secondary">🛒 Shop</button></div>
+    <div class="coinRow"><span><i class="coin"></i> <b id="coinCount">0</b> gold coins</span><button id="shopBtn" class="secondary">🛒 Shop</button></div>
     <label for="name">Your name</label>
     <input id="name" maxlength="14" placeholder="Commander">
     <label for="mapSel" class="battleOnly">Arena for a new room or vs-computer match</label>
@@ -632,7 +635,7 @@ let toastT = null;
 function addCoins(n, why) {
   if (!(n > 0)) return; coins += n; saveWallet();
   const el = document.getElementById('coinToast'); if (!el) return;
-  el.textContent = '+' + n + ' 🪙' + (why ? '  ' + why : ''); el.classList.remove('hidden'); el.style.opacity = 1;
+  el.innerHTML = '+' + n + ' <i class="coin"></i>' + (why ? ' ' + why : ''); el.classList.remove('hidden'); el.style.opacity = 1;
   clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; toastT = setTimeout(() => el.classList.add('hidden'), 450); }, 1800);
 }
 function cardWinCoins(played) { return played <= 5 ? 25 : Math.max(5, 25 - 2 * (played - 5)); }
@@ -851,11 +854,11 @@ function renderCardUI() {
   const status = $('cardStatus');
   let txt, turn = false;
   if (!st.started) txt = solo ? 'Shuffling…' : 'Waiting for an opponent to join… (share the invite link)';
-  else if (st.over === 'win') txt = '🏆 You win! +' + lastReward + ' 🪙 (' + (st.me.played || 0) + ' cards played)';
+  else if (st.over === 'win') txt = '🏆 You win! +' + lastReward + ' COIN (' + (st.me.played || 0) + ((st.me.played || 0) === 1 ? ' card' : ' cards') + ' played)';
   else if (st.over === 'lose') txt = 'You lost. ' + (st.opp ? st.opp.n : 'Your opponent') + ' wins.';
   else if (st.myTurn) { txt = 'Your turn: play a card'; turn = true; }
   else txt = (st.opp ? st.opp.n : 'Opponent') + ' is choosing a card…';
-  status.textContent = txt; status.classList.toggle('turn', turn);
+  status.textContent = txt; if (st.over === 'win') status.innerHTML = status.innerHTML.replace('COIN', '<i class="coin"></i>'); status.classList.toggle('turn', turn);
   $('rematchBtn').classList.toggle('hidden', !st.over);
   renderSpecials(st);
   const key = st.me.hand.join() + '|' + (st.last ? st.last.seq : 0) + '|' + (st.myTurn ? 1 : 0) + '|' + (st.started ? 1 : 0);
@@ -1324,14 +1327,14 @@ function renderShop() {
     const owned = !k || ownedSkins.includes(k), b = document.createElement('button');
     if (mySkin === k) { b.textContent = 'Using ✓'; b.disabled = true; b.className = 'secondary'; }
     else if (owned) { b.textContent = 'Use'; b.onclick = () => { mySkin = k; saveWallet(); renderShop(); }; }
-    else { b.textContent = 'Buy · 🪙 ' + sk.price; b.disabled = coins < sk.price; b.onclick = () => { if (coins < sk.price) return; coins -= sk.price; ownedSkins.push(k); mySkin = k; saveWallet(); renderShop(); }; }
+    else { b.innerHTML = 'Buy · <i class="coin"></i> ' + sk.price; b.disabled = coins < sk.price; b.onclick = () => { if (coins < sk.price) return; coins -= sk.price; ownedSkins.push(k); mySkin = k; saveWallet(); renderShop(); }; }
     it.appendChild(b); sl.appendChild(it);
   }
   const pl = $('spList'); pl.textContent = '';
   for (const [k, c] of Object.entries(SPECIALS)) {
     const it = document.createElement('div'); it.className = 'item';
     it.append(mk('ic', c.icon), mk('nm', c.name), mk('ds', c.desc), mk('own', inv[k] > 0 ? 'You have ' + inv[k] : ''));
-    const b = document.createElement('button'); b.textContent = 'Buy · 🪙 ' + c.price; b.disabled = coins < c.price;
+    const b = document.createElement('button'); b.innerHTML = 'Buy · <i class="coin"></i> ' + c.price; b.disabled = coins < c.price;
     b.onclick = () => { if (coins < c.price) return; coins -= c.price; inv[k] = (inv[k] || 0) + 1; saveWallet(); renderShop(); };
     it.appendChild(b); pl.appendChild(it);
   }
