@@ -566,13 +566,20 @@ class Host {
 // ---------- card mode ----------
 // Rarer cards hit harder. w = how often it is drawn (higher = more common).
 const CARDS = {
-  attack:  { name: 'Attack',      icon: '💥', dmg: 10, w: 40, r: 1, rar: 'Common' },
-  double:  { name: 'Double Shot', icon: '🔫', dmg: 18, w: 22, r: 2, rar: 'Uncommon' },
-  repair:  { name: 'Repair',      icon: '🔧', heal: 15, w: 10, r: 2, rar: 'Uncommon' },
-  missile: { name: 'Missile',     icon: '🚀', dmg: 25, w: 13, r: 3, rar: 'Rare' },
-  shield:  { name: 'Shield',      icon: '🛡️', w: 6, r: 3, rar: 'Rare', desc: 'Blocks next attack' },
-  bomb:    { name: 'Bomb',        icon: '💣', dmg: 35, w: 7, r: 4, rar: 'Epic' },
-  nuke:    { name: 'Nuke',        icon: '☢️', dmg: 55, w: 2, r: 5, rar: 'Legendary' },
+  attack:   { name: 'Attack',      icon: '💥', dmg: 10, w: 34, r: 1, rar: 'Common' },
+  double:   { name: 'Double Shot', icon: '🔫', dmg: 18, w: 18, r: 2, rar: 'Uncommon' },
+  peek:     { name: 'Peek',        icon: '👁️', w: 9, r: 2, rar: 'Uncommon', desc: 'See their cards (free move)' },
+  repair:   { name: 'Repair',      icon: '🔧', heal: 15, w: 9, r: 2, rar: 'Uncommon' },
+  scramble: { name: 'Scramble',    icon: '🔀', w: 6, r: 2, rar: 'Uncommon', desc: 'Swap their whole hand' },
+  missile:  { name: 'Missile',     icon: '🚀', dmg: 25, w: 11, r: 3, rar: 'Rare' },
+  drain:    { name: 'Life Drain',  icon: '🧛', dmg: 15, drain: true, w: 7, r: 3, rar: 'Rare', desc: '15 damage, heal 15' },
+  shield:   { name: 'Shield',      icon: '🛡️', w: 6, r: 3, rar: 'Rare', desc: 'Blocks next attack' },
+  mirror:   { name: 'Mirror',      icon: '🪞', w: 4, r: 4, rar: 'Epic', desc: 'Secretly bounce next attack back' },
+  freeze:   { name: 'Freeze',      icon: '❄️', w: 4, r: 4, rar: 'Epic', desc: 'They skip a turn' },
+  bomb:     { name: 'Bomb',        icon: '💣', dmg: 35, w: 6, r: 4, rar: 'Epic' },
+  medkit:   { name: 'Med Kit',     icon: '❤️', heal: 35, w: 3, r: 4, rar: 'Epic' },
+  airstrike:{ name: 'Airstrike',   icon: '✈️', dmg: 40, pierce: true, w: 2, r: 5, rar: 'Legendary', desc: '40 damage, ignores shields' },
+  nuke:     { name: 'Nuke',        icon: '☢️', dmg: 55, w: 2, r: 5, rar: 'Legendary' },
 };
 const CARD_KEYS = Object.keys(CARDS), CARD_WSUM = CARD_KEYS.reduce((a, k) => a + CARDS[k].w, 0);
 const CARD_HP = 100, HAND_SIZE = 5;
@@ -589,7 +596,7 @@ class CardHost {
     this.reset();
   }
   reset() {
-    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
+    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
     this.started = this.players.length === 2; this.turn = Math.random() < 0.5 ? 0 : 1; this.winner = null; this.last = null; this.botT = 0;
     this.push();
   }
@@ -627,13 +634,26 @@ class CardHost {
     if (!this.started || this.winner != null) return;
     const pi = this.players.findIndex(p => p.id === id); if (pi !== this.turn) return;
     const p = this.players[pi], o = this.players[1 - pi], key = p.hand[i]; if (!key) return;
-    const c = CARDS[key]; let dmg = 0, heal = 0, blocked = false;
-    if (c.dmg) { if (o.shield) { o.shield = false; blocked = true; } else { dmg = Math.min(o.hp, c.dmg); o.hp -= dmg; } }
-    if (c.heal) { heal = Math.min(c.heal, CARD_HP - p.hp); p.hp += heal; }
+    const c = CARDS[key]; let dmg = 0, heal = 0, blocked = false, reflected = false, skip = false;
+    if (c.dmg) {
+      if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, c.dmg); p.hp -= dmg; }
+      else if (o.shield && !c.pierce) { o.shield = false; blocked = true; }
+      else { dmg = Math.min(o.hp, c.dmg); o.hp -= dmg; if (c.drain) heal = Math.min(c.dmg, CARD_HP - p.hp); }
+    }
+    if (c.heal) heal = Math.min(c.heal, CARD_HP - p.hp);
+    p.hp += heal;
     if (key === 'shield') p.shield = true;
+    if (key === 'mirror') p.mirror = true;
+    if (key === 'freeze') o.frozen = true;
+    if (key === 'scramble') { o.hand = o.hand.map(() => drawCardKey()); o.fresh = -1; }
+    if (key === 'peek') p.peekLeft = 2; else if (p.peekLeft > 0) p.peekLeft--;
     p.hand[i] = drawCardKey(); p.fresh = i; // new card goes in the same slot
-    this.last = { by: pi, card: key, dmg, heal, blocked, seq: ++this.seq };
-    if (o.hp <= 0) this.winner = pi; else this.turn = 1 - pi;
+    if (o.hp <= 0) this.winner = pi;
+    else if (p.hp <= 0) this.winner = 1 - pi;
+    else if (key === 'peek') {}                                   // free move: still your turn
+    else if (o.frozen) { o.frozen = false; skip = true; }         // they skip, you go again
+    else this.turn = 1 - pi;
+    this.last = { by: pi, card: key, dmg, heal, blocked, reflected, skip, seq: ++this.seq };
     this.botT = 0;
     this.push();
   }
@@ -641,10 +661,10 @@ class CardHost {
     const pi = Math.max(0, this.players.findIndex(p => p.id === id)), me = this.players[pi], o = this.players[1 - pi];
     return {
       t: 'cs', started: this.started, name: this.name,
-      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh },
-      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, shield: o.shield } : null,
+      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft },
+      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, shield: o.shield, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
       myTurn: this.started && this.winner == null && this.turn === pi,
-      last: this.last ? { card: this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, seq: this.last.seq, mine: this.last.by === pi } : null,
+      last: this.last ? { card: this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
       over: this.winner == null ? null : (this.winner === pi ? 'win' : 'lose'),
     };
   }
@@ -656,13 +676,20 @@ class CardHost {
     const me = this.players[1], o = this.players[0], h = me.hand;
     if (this.botLevel === 'easy') return Math.floor(Math.random() * h.length);
     const idx = k => h.indexOf(k);
-    const attacks = h.map((k, i) => [i, CARDS[k].dmg || 0]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
-    if (attacks.length && attacks[0][1] >= o.hp && !o.shield) return attacks[0][0];        // finish them
-    if (o.shield && attacks.length) return attacks[attacks.length - 1][0];                    // pop the shield with the weakest hit
+    const hits = h.map((k, i) => [i, CARDS[k].dmg || 0, !!CARDS[k].pierce]).filter(x => x[1] > 0);
+    const real = hits.filter(x => x[2] || !o.shield).sort((a, b) => b[1] - a[1]);
+    if (real.length && real[0][1] >= o.hp) return real[0][0];                                   // finish them
+    if (idx('peek') >= 0 && me.peekLeft === 0) return idx('peek');                              // free look
+    if (o.shield && hits.length) { const weak = hits.filter(x => !x[2]).sort((a, b) => a[1] - b[1]); if (weak.length) return weak[0][0]; } // pop the shield cheaply
+    if (me.hp <= 50 && idx('medkit') >= 0) return idx('medkit');
     if (me.hp <= 45 && idx('repair') >= 0) return idx('repair');
-    if (this.botLevel === 'hard' && !me.shield && idx('shield') >= 0 && me.hp <= 70) return idx('shield');
-    if (attacks.length) return attacks[0][0];
-    if (idx('shield') >= 0 && !me.shield) return idx('shield');
+    if (this.botLevel === 'hard') {
+      if (idx('freeze') >= 0) return idx('freeze');
+      if (!me.shield && !me.mirror && me.hp <= 70) { if (idx('mirror') >= 0) return idx('mirror'); if (idx('shield') >= 0) return idx('shield'); }
+      if (o.hand && o.hand.some(k => (CARDS[k].dmg || 0) >= 35) && idx('scramble') >= 0) return idx('scramble');
+    }
+    if (real.length) return real[0][0];
+    for (const k of ['freeze', 'mirror', 'shield', 'scramble', 'repair', 'medkit']) if (idx(k) >= 0 && !(k === 'shield' && me.shield) && !(k === 'mirror' && me.mirror)) return idx(k);
     return 0;
   }
   step(dt) {
@@ -700,7 +727,7 @@ function renderCardUI() {
   else txt = (st.opp ? st.opp.n : 'Opponent') + ' is choosing a card…';
   status.textContent = txt; status.classList.toggle('turn', turn);
   $('rematchBtn').classList.toggle('hidden', !st.over);
-  const key = st.me.hand.join() + '|' + (st.myTurn ? 1 : 0) + '|' + (st.started ? 1 : 0);
+  const key = st.me.hand.join() + '|' + (st.last ? st.last.seq : 0) + '|' + (st.myTurn ? 1 : 0) + '|' + (st.started ? 1 : 0);
   if (key === lastHandKey) return; lastHandKey = key;
   const hand = $('hand'); hand.textContent = '';
   st.me.hand.forEach((k, i) => {
@@ -734,6 +761,7 @@ function drawCardScene(dt) {
     ctx.save(); ctx.translate(x, y); ctx.scale(3, 3);
     drawTank({ x: 0, y: 0, a: facing, ta: facing, c: color, n: '', hp: 0, sh: false }, false);
     ctx.restore();
+    if (who && who.mirror) { ctx.save(); ctx.setLineDash([10, 8]); ctx.strokeStyle = 'rgba(220,220,255,.8)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 108, 0, 7); ctx.stroke(); ctx.restore(); }
     if (who && who.shield) { ctx.strokeStyle = 'rgba(120,200,255,.85)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, 95, 0, 7); ctx.stroke(); }
     // name + health bar
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#fff'; ctx.font = '700 30px system-ui';
@@ -748,18 +776,21 @@ function drawCardScene(dt) {
   // opponent's hidden hand
   if (st.opp) for (let i = 0; i < st.opp.count; i++) {
     const cx = P.opp[0] - (st.opp.count - 1) * 22 + i * 44, cy = P.opp[1] + 170;
+    if (i === 0 && st.opp.hand) { ctx.fillStyle = '#fee440'; ctx.font = '600 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👁️ You can see their cards', P.opp[0], cy + 46); }
     ctx.fillStyle = '#26324a'; ctx.strokeStyle = '#5a6b88'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx - 18, cy - 26, 36, 52, 6) : ctx.rect(cx - 18, cy - 26, 36, 52); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#5a6b88'; ctx.font = '700 18px system-ui'; ctx.textBaseline = 'middle'; ctx.fillText('?', cx, cy);
+    const seen = st.opp.hand && st.opp.hand[i];
+    if (seen) { ctx.font = '24px system-ui'; ctx.textBaseline = 'middle'; ctx.fillText(CARDS[seen].icon, cx, cy); }
+    else { ctx.fillStyle = '#5a6b88'; ctx.font = '700 18px system-ui'; ctx.textBaseline = 'middle'; ctx.fillText('?', cx, cy); }
   }
   // card animations
   for (const f of cardFx) {
     f.t += dt;
-    const c = CARDS[f.card], from = f.mine ? P.me : P.opp, to = f.mine ? P.opp : P.me;
+    const c = CARDS[f.card], from = f.mine ? P.me : P.opp, to0 = f.mine ? P.opp : P.me, to = f.reflected ? from : to0;
     if (c.dmg) {
       const fly = 0.7, p = Math.min(1, f.t / fly);
       if (p < 1) {
-        const x = from[0] + (to[0] - from[0]) * p, y = from[1] + (to[1] - from[1]) * p - Math.sin(p * Math.PI) * (80 + c.r * 40);
+        const x = from[0] + (to0[0] - from[0]) * p, y = from[1] + (to0[1] - from[1]) * p - Math.sin(p * Math.PI) * (80 + c.r * 40);
         ctx.font = (40 + c.r * 12) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(c.icon, x, y);
       } else {
         const q = (f.t - fly) / 0.9;
@@ -768,7 +799,8 @@ function drawCardScene(dt) {
           ctx.fillStyle = f.blocked ? `rgba(120,200,255,${0.7 * (1 - q)})` : `rgba(255,${180 - q * 120},60,${0.85 * (1 - q)})`;
           ctx.beginPath(); ctx.arc(to[0], to[1], R * (0.4 + q * 0.8), 0, 7); ctx.fill();
           ctx.fillStyle = '#fff'; ctx.font = '800 44px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(f.blocked ? 'BLOCKED' : '-' + f.dmg, to[0], to[1] - 190 - q * 40);
+          ctx.fillText(f.blocked ? 'BLOCKED' : (f.reflected ? '🪞 -' : '-') + f.dmg, to[0], to[1] - 190 - q * 40);
+          if (f.heal) { ctx.fillStyle = '#80ed99'; ctx.fillText('+' + f.heal, from[0], from[1] - 190 - q * 40); }
         }
       }
     } else {
@@ -787,7 +819,8 @@ function drawCardScene(dt) {
     const c = CARDS[st.last.card];
     ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '600 24px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const who = st.last.mine ? 'You' : (st.opp ? st.opp.n : 'Opponent');
-    ctx.fillText(who + ' played ' + c.icon + ' ' + c.name + (st.last.blocked ? ' (blocked!)' : st.last.dmg ? ' for ' + st.last.dmg : st.last.heal ? ' +' + st.last.heal : ''), W / 2, 120);
+    const L = st.last, tail = L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '';
+    ctx.fillText(who + ' played ' + c.icon + ' ' + c.name + tail, W / 2, 120);
   }
 }
 
@@ -1241,7 +1274,7 @@ $('leaveBtn').onclick = () => { location.href = location.pathname + location.sea
 nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') $('createBtn').click(); });
 
 // test hook
-window.__ia = { get role() { return role; }, get myId() { return myId; }, get roomSlot() { return roomSlot; }, rooms: () => lastRooms, state: () => currentState(), keys, mouse, host: () => host };
+window.__ia = { CARDS, get role() { return role; }, get myId() { return myId; }, get roomSlot() { return roomSlot; }, rooms: () => lastRooms, state: () => currentState(), keys, mouse, host: () => host };
 })();
 </script>
 </body>
