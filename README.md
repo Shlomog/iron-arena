@@ -15,3 +15,5 @@ Comeback missile: get destroyed 3 times in a row without a kill and you earn a m
 Play vs computer: pick 1 to 7 computer tanks and a difficulty (Easy, Normal, Hard) on the main page. Bots steer around walls, aim (harder bots lead moving targets), and use missiles too. Use the Leave button to return to the main page.
 
 Arenas: Crossroads, Maze, Open Field, Fortress and Canyons (or Random). Pick one before creating a room or a vs-computer match; the room list shows each room's arena.
+
+Card mode: pick **Card mode** at the top of the main page, then create a card room (2 players) or play cards vs computer. The two tanks don't move. Each player sees only their own hand of 5 cards; play one on your turn and you draw a new one. Rarer cards hit harder and show up less often: Attack 10, Double Shot 18, Missile 25, Bomb 35, Nuke 55, plus Repair (+15 health) and Shield (blocks the next attack). Both start at 100 health; first to 0 loses. Tune the cards in the `CARDS` table in `index.html`.
