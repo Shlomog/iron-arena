@@ -103,6 +103,14 @@
   .item .nm{font-weight:700;font-size:14px}.item .ds{font-size:11px;color:var(--muted);min-height:28px}
   .item .own{font-size:11px;color:#80ed99;min-height:14px}
   .item button{margin-top:4px;padding:6px 8px;font-size:13px}
+  .lvlBox{background:rgba(255,255,255,.05);border:1px solid #2a3550;border-radius:10px;padding:8px 10px;margin:2px 0 8px;font-size:13px}
+  .lvlBox .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .lvlBox .lv{font-weight:800;color:#9bf6ff;font-size:15px}.lvlBox .mult{color:#ffd60a;font-weight:700}
+  .xpBar{height:8px;border-radius:99px;background:#121826;margin:6px 0 3px;overflow:hidden}
+  .xpBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4cc9f0,#9b5de5);transition:width .4s}
+  .lvlBox .xpTxt{font-size:11px;color:var(--muted)}
+  .item.locked{opacity:.6}.item.locked .sw,.item.locked .ic{filter:grayscale(1)}
+  .shopHead .lvTag{font-size:13px;color:#9bf6ff;font-weight:700;margin-left:8px}
   #coinToast{position:absolute;left:50%;top:58px;transform:translateX(-50%);background:rgba(26,33,48,.95);border:1px solid #ffd60a;color:#ffd60a;font-weight:700;border-radius:999px;padding:6px 14px;font-size:15px;pointer-events:none;transition:opacity .4s}
   #specials{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;pointer-events:auto}
   #specials button{width:auto;margin:0;padding:6px 10px;font-size:13px;border-radius:999px;background:linear-gradient(90deg,#ffd60a,#ff9f1c);color:#1a1300;box-shadow:0 0 12px rgba(255,214,10,.35)}
@@ -129,8 +137,8 @@
 
 <div class="overlay hidden" id="shop">
   <div class="card shopCard">
-    <div class="shopHead"><h1>Shop</h1><span class="coins"><i class="coin"></i> <b id="shopCoins">0</b></span></div>
-    <p>Win card games (up to 25 coins, more if you win with fewer cards) and get 5 coins for every tank you destroy in battle.</p>
+    <div class="shopHead"><h1>Shop</h1><span class="coins"><i class="coin"></i> <b id="shopCoins">0</b><span class="lvTag">⭐ Lv <span id="shopLvl">1</span></span></span></div>
+    <p>Win card games (up to 25 coins, more if you win with fewer cards) and get 5 coins for every tank you destroy in battle. Every level you reach multiplies the coins you earn by another ×0.5, and unlocks new 🔒 items.</p>
     <h3>Tank skins <small>(battle mode, and your tank in card mode)</small></h3>
     <div id="skinList" class="shopGrid"></div>
     <h3>Special cards <small>(card mode: one use per card, play any time, not part of your 5, and Shield or Mirror can't stop them)</small></h3>
@@ -144,6 +152,7 @@
     <p>Online tank battles. Join a room below or create your own.</p>
     <div class="modes"><button class="mode on" data-mode="battle">⚔️ Battle mode</button><button class="mode" data-mode="cards">🃏 Card mode</button></div>
     <div id="modeHelp" class="mhelp"></div>
+    <div class="lvlBox"><div class="top"><span class="lv">⭐ Level <span id="lvlNum">1</span></span><span class="mult">Coins ×<span id="lvlMult">1</span></span></div><div class="xpBar"><i id="xpFill"></i></div><div class="xpTxt" id="xpTxt">0 XP</div></div>
     <div class="coinRow"><span><i class="coin"></i> <b id="coinCount">0</b> gold coins</span><button id="shopBtn" class="secondary">🛒 Shop</button></div>
     <label for="name">Your name</label>
     <input id="name" maxlength="14" placeholder="Commander">
@@ -607,6 +616,10 @@ const SKINS = {
   lava:    { name: 'Lava',    price: 90, base: 'lava', css: '#ff5a1f', deco: 'cracks' },
   galaxy:  { name: 'Galaxy',  price: 120, base: '#3c096c', css: '#7b2cbf', deco: 'stars' },
   rainbow: { name: 'Rainbow', price: 150, base: 'rainbow', css: '#c77dff', deco: 'shine' },
+  neon:    { name: 'Neon',    price: 300, lvl: 3,  base: '#0b0f1a', css: '#00f5ff', deco: 'neon' },
+  ghost:   { name: 'Ghost',   price: 450, lvl: 5,  base: 'rgba(210,225,255,.38)', css: '#c8dcff', deco: 'ghost' },
+  royal:   { name: 'Royal',   price: 650, lvl: 7,  base: '#5a189a', css: '#c77dff', deco: 'royal' },
+  cyber:   { name: 'Cyber',   price: 1000, lvl: 10, base: '#001219', css: '#00ff9c', deco: 'grid' },
 };
 const SPECIALS = { // bought in the shop; one use each, played any time
   jackpot:    { name: 'Jackpot',      icon: '🎰', price: 50,  dmg: 1,  r: 5, desc: '10 to 80 damage, luck decides' },
@@ -621,6 +634,14 @@ const SPECIALS = { // bought in the shop; one use each, played any time
   dragon:     { name: 'Dragon',       icon: '🐉', price: 100, dmg: 40, r: 5, desc: '40 damage now, then burns them 10 on each of their next 3 turns' },
   lifeswap:   { name: 'Life Swap',    icon: '🔄', price: 120, r: 5, desc: 'Swap health with your opponent' },
   timebomb:   { name: 'Time Bomb',    icon: '⏰', price: 200, r: 5, desc: 'After their next 2 moves, the bomb takes them out' },
+  lightning:  { name: 'Thunderstorm', icon: '🌩️', price: 250,  lvl: 2,  dmg: 75, r: 5, desc: '3 lightning strikes: 75 damage' },
+  vortex:     { name: 'Vortex',       icon: '🌀', price: 300,  lvl: 3,  r: 5, desc: 'Swap your whole hand with theirs' },
+  vampire:    { name: 'Vampire Lord', icon: '🧛‍♂️', price: 350,  lvl: 4,  dmg: 40, r: 5, desc: 'Steal 40 health from them' },
+  secondlife: { name: 'Second Life',  icon: '👼', price: 450,  lvl: 5,  r: 5, desc: 'The next time you would lose, come back with 50 health' },
+  copycat:    { name: 'Copycat',      icon: '🎭', price: 500,  lvl: 6,  r: 5, desc: 'Take their best card and use it right now' },
+  oracle:     { name: 'Oracle',       icon: '🔮', price: 550,  lvl: 7,  r: 5, desc: 'See their cards for the rest of the game' },
+  armageddon: { name: 'Armageddon',   icon: '🌋', price: 700,  lvl: 8,  dmg: 60, r: 5, desc: '60 damage to them, 30 to you (you keep at least 1)' },
+  doom:       { name: 'Doom',         icon: '💀', price: 1000, lvl: 10, dmg: 1, r: 5, desc: 'Cut their health in half, and they can never heal again' },
 };
 const SECRET_CARDS = new Set(['shield', 'mirror']); // opponent only sees "played a card"
 const SECRET_CARD = { name: 'a card', icon: '🂠', r: 1 };
@@ -632,12 +653,26 @@ const wallet = {
 let coins = wallet.get('coins', 0), ownedSkins = wallet.get('skins', []), mySkin = wallet.get('skin', ''), inv = wallet.get('inv', {});
 if (!SKINS[mySkin] || !ownedSkins.includes(mySkin)) mySkin = '';
 function saveWallet() { wallet.set('coins', coins); wallet.set('skins', ownedSkins); wallet.set('skin', mySkin); wallet.set('inv', inv); updateCoinUi(); }
+let xp = wallet.get('xp', 0);
+const xpFor = L => 50 * L * (L - 1); // total XP needed to reach level L
+function levelOf(x) { let L = 1; while (L < 99 && x >= xpFor(L + 1)) L++; return L; }
+const coinMult = (L = levelOf(xp)) => 1 + 0.5 * (L - 1);
+const multTxt = m => (Math.round(m * 10) / 10).toString();
+function addXp(n) {
+  const before = levelOf(xp); xp += n; wallet.set('xp', xp); updateCoinUi();
+  const after = levelOf(xp);
+  if (after > before) setTimeout(() => showToast('⭐ LEVEL UP! Level ' + after + ' · coins ×' + multTxt(coinMult(after)), 2600), 1900);
+}
+function earn(base, xpGain, why) { const n = Math.round(base * coinMult()); addCoins(n, why + ' · +' + xpGain + ' XP'); addXp(xpGain); return n; }
 let toastT = null;
+function showToast(html, ms) {
+  const el = document.getElementById('coinToast'); if (!el) return;
+  el.innerHTML = html; el.classList.remove('hidden'); el.style.opacity = 1;
+  clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; toastT = setTimeout(() => el.classList.add('hidden'), 450); }, ms || 1800);
+}
 function addCoins(n, why) {
   if (!(n > 0)) return; coins += n; saveWallet();
-  const el = document.getElementById('coinToast'); if (!el) return;
-  el.innerHTML = '+' + n + ' <i class="coin"></i>' + (why ? ' ' + why : ''); el.classList.remove('hidden'); el.style.opacity = 1;
-  clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; toastT = setTimeout(() => el.classList.add('hidden'), 450); }, 1800);
+  showToast('+' + n + ' <i class="coin"></i>' + (why ? ' ' + why : ''));
 }
 function cardWinCoins(played) { return played <= 5 ? 25 : Math.max(5, 25 - 2 * (played - 5)); }
 function skinCode(sk) { return SKINS[sk] ? 'skin:' + sk : ''; }
@@ -653,6 +688,10 @@ function tankDeco(c) { // drawn in the tank body's frame: body is the rect (-16,
   if (!c || c.slice(0, 5) !== 'skin:') return; const sk = SKINS[c.slice(5)]; if (!sk) return;
   ctx.save(); ctx.beginPath(); ctx.rect(-16, -12, 32, 24); ctx.clip();
   if (sk.deco === 'stripe') { ctx.fillStyle = sk.d; ctx.fillRect(-16, -2.5, 32, 5); }
+  else if (sk.deco === 'neon') { const g = 0.6 + 0.4 * Math.sin(performance.now() / 180); ctx.strokeStyle = `rgba(0,245,255,${g})`; ctx.lineWidth = 3; ctx.strokeRect(-14.5, -10.5, 29, 21); ctx.strokeStyle = `rgba(255,0,200,${g})`; ctx.lineWidth = 1.5; ctx.strokeRect(-9, -5, 18, 10); }
+  else if (sk.deco === 'ghost') { ctx.fillStyle = 'rgba(20,20,40,.55)'; for (const x of [-6, 6]) { ctx.beginPath(); ctx.arc(x, -2, 2.6, 0, 7); ctx.fill(); } }
+  else if (sk.deco === 'royal') { ctx.fillStyle = '#ffd60a'; ctx.fillRect(-16, -12, 32, 2.5); ctx.fillRect(-16, 9.5, 32, 2.5); ctx.beginPath(); ctx.moveTo(-6, 4); ctx.lineTo(-6, -4); ctx.lineTo(-3, 0); ctx.lineTo(0, -5); ctx.lineTo(3, 0); ctx.lineTo(6, -4); ctx.lineTo(6, 4); ctx.closePath(); ctx.fill(); }
+  else if (sk.deco === 'grid') { const o = (performance.now() / 60) % 6; ctx.strokeStyle = 'rgba(0,255,156,.75)'; ctx.lineWidth = 1; ctx.beginPath(); for (let x = -16 + o; x < 16; x += 6) { ctx.moveTo(x, -12); ctx.lineTo(x, 12); } for (let y = -12; y < 12; y += 6) { ctx.moveTo(-16, y); ctx.lineTo(16, y); } ctx.stroke(); }
   else if (sk.deco === 'camo') { ctx.fillStyle = '#2f4a1f'; for (const [x, y, r] of [[-9, -5, 5], [4, 4, 6], [8, -7, 4], [-5, 7, 3.5]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); } ctx.fillStyle = '#8a9a5b'; ctx.beginPath(); ctx.arc(-1, -1, 3, 0, 7); ctx.fill(); }
   else if (sk.deco === 'shine') { ctx.fillStyle = 'rgba(255,255,255,.45)'; const x = ((performance.now() / 12) % 70) - 35; ctx.beginPath(); ctx.moveTo(x - 4, -12); ctx.lineTo(x + 4, -12); ctx.lineTo(x - 2, 12); ctx.lineTo(x - 10, 12); ctx.closePath(); ctx.fill(); }
   else if (sk.deco === 'cracks') { ctx.strokeStyle = '#3a0a00'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-14, -8); ctx.lineTo(-6, -2); ctx.lineTo(-10, 6); ctx.moveTo(2, -11); ctx.lineTo(6, -3); ctx.lineTo(14, 1); ctx.moveTo(4, 11); ctx.lineTo(8, 4); ctx.stroke(); }
@@ -693,7 +732,7 @@ class CardHost {
     this.reset();
   }
   reset() {
-    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.played = 0; p.spN = -1; p.extra = 0; p.boost = 0; p.immune = 0; p.burn = 0; p.bomb = 0; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
+    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.played = 0; p.spN = -1; p.extra = 0; p.boost = 0; p.immune = 0; p.burn = 0; p.bomb = 0; p.revive = false; p.noHeal = false; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
     this.started = this.players.length === 2; this.turn = Math.random() < 0.5 ? 0 : 1; this.winner = null; this.last = null; this.botT = 0; this.playN = 0;
     this.push();
   }
@@ -738,16 +777,16 @@ class CardHost {
     if (base && p.boost > 0) { base *= 2; p.boost--; }               // Overdrive
     if (base) {
       if (o.immune > 0) blocked = true;                                // Force Field stops everything
-      else if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, base); p.hp -= dmg; if (c.drain) { heal = Math.min(c.dmg, CARD_HP - o.hp); o.hp += heal; } }
+      else if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, base); p.hp -= dmg; if (c.drain && !o.noHeal) { heal = Math.min(c.dmg, CARD_HP - o.hp); o.hp += heal; } }
       else if (o.shield && !c.pierce) { o.shield = false; blocked = true; }
-      else { dmg = Math.min(o.hp, base); o.hp -= dmg; if (c.drain) { heal = Math.min(c.dmg, CARD_HP - p.hp); p.hp += heal; } }
+      else { dmg = Math.min(o.hp, base); o.hp -= dmg; if (c.drain && !p.noHeal) { heal = Math.min(c.dmg, CARD_HP - p.hp); p.hp += heal; } }
     } else if (key !== 'shield' && key !== 'mirror') {
       // a hidden Mirror bounces any other card back to its player's opponent; a hidden Shield cancels it
       if (o.mirror) { o.mirror = false; reflected = true; } else if (o.shield) { o.shield = false; blocked = true; }
     }
     const gets = reflected ? o : p, other = reflected ? p : o;      // who gets the card's effect, and who it hits
     if (!blocked) {
-      if (c.heal) { heal = Math.min(c.heal, CARD_HP - gets.hp); gets.hp += heal; }
+      if (c.heal && !gets.noHeal) { heal = Math.min(c.heal, CARD_HP - gets.hp); gets.hp += heal; }
       if (key === 'freeze') { if (reflected) o.extra++; else o.frozen = true; }   // bounced Freeze: they get an extra turn
       if (key === 'scramble') { other.hand = other.hand.map(() => drawCardKey()); other.fresh = -1; }
       if (key === 'peek') gets.peekLeft = 2;
@@ -761,16 +800,18 @@ class CardHost {
       if (p.bomb > 0 && o.hp > 0) { p.bomb--; if (p.bomb === 0) { p.hp = 0; boom = true; } }       // Time Bomb: nothing stops it
     }
     p.hand[i] = drawCardKey(); p.fresh = i; // new card goes in the same slot
+    const revived = this.revive(o) || this.revive(p);
     if (o.hp <= 0) this.winner = pi;
     else if (p.hp <= 0) this.winner = 1 - pi;
     else if (key === 'peek') {}                                   // free move: still your turn
     else if (o.frozen) { o.frozen = false; skip = true; }         // they skip, you go again
     else if (p.extra > 0) { p.extra--; }                          // Time Stop: go again
     else this.turn = 1 - pi;
-    this.last = { by: pi, card: key, dmg, heal, blocked, reflected, skip, burn, boom, seq: ++this.seq };
+    this.last = { by: pi, card: key, dmg, heal, blocked, reflected, skip, burn, boom, revived, seq: ++this.seq };
     this.botT = 0;
     this.push();
   }
+  revive(x) { if (x.hp <= 0 && x.revive) { x.revive = false; x.hp = 50; return true; } return false; }
   special(id, k) { // bought one-use cards: any time, at most one between two regular plays
     if (!this.started || this.winner != null || !SPECIALS[k]) return;
     const pi = this.players.findIndex(p => p.id === id); if (pi < 0) return;
@@ -781,7 +822,7 @@ class CardHost {
     if (k === 'meteor') hurt(60);
     if (k === 'jackpot') hurt(10 * (1 + Math.floor(Math.random() * 8)));
     if (k === 'dragon') { hurt(40); if (!blocked) o.burn = 3; }
-    if (k === 'fullheal') { heal = CARD_HP - p.hp; p.hp = CARD_HP; p.shield = true; }
+    if (k === 'fullheal') { if (!p.noHeal) { heal = CARD_HP - p.hp; p.hp = CARD_HP; } p.shield = true; }
     if (k === 'timewarp') { if (this.turn !== pi) this.turn = pi; p.extra += 2; }
     if (k === 'overdrive') p.boost = 3;
     if (k === 'forcefield') p.immune = 2;
@@ -794,18 +835,35 @@ class CardHost {
       if (val(o.hand[bi]) <= val(p.hand[wi])) break;
       p.hand[wi] = o.hand[bi]; p.fresh = wi; o.hand[bi] = drawCardKey();
     }
+    let copied = '';
+    if (k === 'lightning') hurt(75);
+    if (k === 'vortex') { const t = p.hand; p.hand = o.hand; o.hand = t; p.fresh = o.fresh = -1; }
+    if (k === 'vampire') { hurt(40); if (!blocked && !p.noHeal) { heal = Math.min(dmg, CARD_HP - p.hp); p.hp += heal; } }
+    if (k === 'secondlife') p.revive = true;
+    if (k === 'oracle') p.peekLeft = 999;
+    if (k === 'armageddon') { hurt(60); p.hp = Math.max(1, p.hp - 30); }
+    if (k === 'doom') { if (o.immune > 0) blocked = true; else { dmg = Math.floor(o.hp / 2); o.hp -= dmg; o.noHeal = true; } }
+    if (k === 'copycat') { // take their best card and use it at once (Shield/Mirror can't stop it)
+      let bi = 0; o.hand.forEach((x, i) => { if (val(x) > val(o.hand[bi])) bi = i; });
+      const ck = copied = o.hand[bi], cc = CARDS[ck]; o.hand[bi] = drawCardKey();
+      if (cc.dmg) { hurt(cc.dmg); if (cc.drain && !blocked && !p.noHeal) { heal = Math.min(cc.dmg, CARD_HP - p.hp); p.hp += heal; } }
+      if (cc.heal && !p.noHeal) { heal = Math.min(cc.heal, CARD_HP - p.hp); p.hp += heal; }
+      if (ck === 'shield') p.shield = true; if (ck === 'mirror') p.mirror = true; if (ck === 'peek') p.peekLeft = Math.max(p.peekLeft, 2);
+      if (ck === 'freeze') o.frozen = true; if (ck === 'scramble') { o.hand = o.hand.map(() => drawCardKey()); o.fresh = -1; }
+    }
+    const revived = this.revive(o);
     if (o.hp <= 0) this.winner = pi;
-    this.last = { by: pi, card: k, special: true, dmg, heal, blocked, swapped, reflected: false, skip: false, seq: ++this.seq };
+    this.last = { by: pi, card: k, special: true, dmg, heal, blocked, swapped, copied, revived, reflected: false, skip: false, seq: ++this.seq };
     this.botT = 0; this.push();
   }
   viewFor(id) {
     const pi = Math.max(0, this.players.findIndex(p => p.id === id)), me = this.players[pi], o = this.players[1 - pi];
     return {
       t: 'cs', started: this.started, name: this.name,
-      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft, played: me.played, boost: me.boost, immune: me.immune, burn: me.burn, extra: me.extra, bomb: me.bomb, spOk: me.spN !== this.playN, sk: me.sk || '' },
-      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, sk: o.sk || '', boost: o.boost, immune: o.immune, burn: o.burn, bomb: o.bomb, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
+      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft, played: me.played, boost: me.boost, immune: me.immune, burn: me.burn, extra: me.extra, bomb: me.bomb, revive: me.revive, noHeal: me.noHeal, spOk: me.spN !== this.playN, sk: me.sk || '' },
+      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, sk: o.sk || '', boost: o.boost, immune: o.immune, burn: o.burn, bomb: o.bomb, noHeal: o.noHeal, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
       myTurn: this.started && this.winner == null && this.turn === pi,
-      last: this.last ? { special: !!this.last.special, card: (this.last.by !== pi && SECRET_CARDS.has(this.last.card)) ? 'secret' : this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, swapped: !!this.last.swapped, burn: this.last.burn || 0, boom: !!this.last.boom, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
+      last: this.last ? { special: !!this.last.special, card: (this.last.by !== pi && SECRET_CARDS.has(this.last.card)) ? 'secret' : this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, swapped: !!this.last.swapped, burn: this.last.burn || 0, boom: !!this.last.boom, copied: this.last.copied || '', revived: !!this.last.revived, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
       over: this.winner == null ? null : (this.winner === pi ? 'win' : 'lose'),
     };
   }
@@ -850,7 +908,7 @@ function onCardState(st) {
     lastCardSeq = st.last.seq;
     if (st.last.special && st.last.mine && inv[st.last.card] > 0) { inv[st.last.card]--; saveWallet(); }
   }
-  if (st.over === 'win' && st.last && wonSeq !== st.last.seq) { wonSeq = st.last.seq; lastReward = cardWinCoins(st.me.played || 0); addCoins(lastReward, 'for winning'); }
+  if (st.over === 'win' && st.last && wonSeq !== st.last.seq) { wonSeq = st.last.seq; lastReward = earn(cardWinCoins(st.me.played || 0), 100, 'for winning'); }
   if (!st.last) lastCardSeq = 0;
   if (st.over && !endFx) endFx = { t: 0, win: st.over === 'win', parts: Array.from({ length: 46 }, () => ({ a: Math.random() * 7, v: 220 + Math.random() * 520, s: 6 + Math.random() * 14, c: ['#ff9f1c', '#ffd60a', '#ff4d4d', '#3a3a3a'][Math.floor(Math.random() * 4)] })), conf: Array.from({ length: 90 }, () => ({ x: Math.random() * W, y: -Math.random() * H, v: 120 + Math.random() * 160, w: Math.random() * 6, c: ['#ffd60a', '#4cc9f0', '#f15bb5', '#80ed99', '#c77dff'][Math.floor(Math.random() * 5)] })) };
   if (!st.over) endFx = null;
@@ -949,7 +1007,7 @@ function drawCardScene(dt) {
     ctx.restore();
     if (who && who.mirror) { ctx.save(); ctx.setLineDash([10, 8]); ctx.strokeStyle = 'rgba(220,220,255,.8)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 108, 0, 7); ctx.stroke(); ctx.restore(); }
     if (who && who.immune > 0) { ctx.strokeStyle = 'rgba(255,214,10,.9)'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, y, 118, 0, 7); ctx.stroke(); }
-    if (who) { const tags = []; if (who.immune > 0) tags.push('🔰 ' + who.immune); if (who.boost > 0) tags.push('⚡x2 ' + who.boost); if (who.burn > 0) tags.push('🔥 ' + who.burn); if (who.extra > 0) tags.push('⏳ +' + who.extra); if (who.bomb > 0) tags.push('⏰ ' + who.bomb + (who.bomb === 1 ? ' move left' : ' moves left'));
+    if (who) { const tags = []; if (who.immune > 0) tags.push('🔰 ' + who.immune); if (who.boost > 0) tags.push('⚡x2 ' + who.boost); if (who.burn > 0) tags.push('🔥 ' + who.burn); if (who.extra > 0) tags.push('⏳ +' + who.extra); if (who.revive) tags.push('👼'); if (who.noHeal) tags.push('💀 no healing'); if (who.bomb > 0) tags.push('⏰ ' + who.bomb + (who.bomb === 1 ? ' move left' : ' moves left'));
       if (tags.length) { ctx.fillStyle = '#fee440'; ctx.font = '700 22px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(tags.join('   '), x, y + 134); } }
     if (who && who.shield) { ctx.strokeStyle = 'rgba(120,200,255,.85)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, 95, 0, 7); ctx.stroke(); }
     // name + health bar
@@ -1012,7 +1070,8 @@ function drawCardScene(dt) {
     const c = anyCard(st.last.card);
     ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '600 24px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const who = st.last.mine ? 'You' : (st.opp ? st.opp.n : 'Opponent');
-    const L = st.last, tail = (L.reflected && !L.dmg) ? ': a Mirror bounced it back' + (L.heal ? ' (+' + L.heal + ' to ' + (L.mine ? (st.opp ? st.opp.n : 'them') : 'you') + ')' : '') + '!' : L.boom ? ' and the ⏰ Time Bomb went off!' : L.swapped ? ': health swapped!' : L.burn ? (L.dmg ? ' for ' + L.dmg : '') + ' (and burned for ' + L.burn + ')' : L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '';
+    const L = st.last, tail = (L.copied ? ' (copied ' + CARDS[L.copied].icon + ' ' + CARDS[L.copied].name + (L.dmg ? ', ' + L.dmg + ' damage' : '') + ')' : '') + (L.revived ? ' 👼 Second Life saved them!' : '') + (L.copied || L.revived ? '' : (L.reflected && !L.dmg) ? ': a Mirror bounced it back' + (L.heal ? ' (+' + L.heal + ' to ' + (L.mine ? (st.opp ? st.opp.n : 'them') : 'you') + ')' : '') + '!' : L.boom ? ' and the ⏰ Time Bomb went off!' : L.swapped ? ': health swapped!' : L.burn ? (L.dmg ? ' for ' + L.dmg : '') + ' (and burned for ' + L.burn + ')' : L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '');
+    void 0;
     ctx.fillText(who + (st.last.special ? ' used special ' : ' played ') + (c === SECRET_CARD ? 'a card' : c.icon + ' ' + c.name + tail), W / 2, 120);
   }
 }
@@ -1228,7 +1287,7 @@ requestAnimationFrame(frame);
 function housekeeping(now) {
   if (game === 'battle' && role) { // 5 coins for every tank you destroy
     const me = ((currentState() || { tanks: [] }).tanks || []).find(t => t.id === myId);
-    if (me) { if (lastK != null && me.k > lastK) addCoins(5 * (me.k - lastK), 'for a kill'); lastK = me.k; }
+    if (me) { if (lastK != null && me.k > lastK) earn(5 * (me.k - lastK), 20 * (me.k - lastK), 'for a kill'); lastK = me.k; }
   }
   if (role === 'host') host.reap();
   if (role === 'client' && lastSnapT && now - lastSnapT > 4000) hostLost();
@@ -1356,7 +1415,13 @@ function enterGame(kind) {
   $('board').classList.toggle('hidden', kind === 'cards');
   $('feed').classList.toggle('hidden', kind === 'cards');
 }
-function updateCoinUi() { const a = document.getElementById('coinCount'), b = document.getElementById('shopCoins'); if (a) a.textContent = coins; if (b) b.textContent = coins; }
+function updateCoinUi() {
+  const a = document.getElementById('coinCount'), b = document.getElementById('shopCoins'); if (a) a.textContent = coins; if (b) b.textContent = coins;
+  const L = levelOf(xp), lo = xpFor(L), hi = xpFor(L + 1), set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  set('lvlNum', L); set('shopLvl', L); set('lvlMult', multTxt(coinMult(L)));
+  set('xpTxt', xp + ' XP · ' + (hi - xp) + ' XP to level ' + (L + 1) + ' (kill = 20 XP, card win = 100 XP)');
+  const f = document.getElementById('xpFill'); if (f) f.style.width = Math.min(100, 100 * (xp - lo) / (hi - lo)) + '%';
+}
 function renderShop() {
   updateCoinUi();
   const mk = (cls, txt) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; return d; };
@@ -1364,10 +1429,11 @@ function renderShop() {
   for (const k of ['', ...Object.keys(SKINS)]) {
     const sk = SKINS[k], it = document.createElement('div'); it.className = 'item' + (mySkin === k ? ' on' : '');
     const sw = document.createElement('div'); sw.className = 'sw';
-    sw.style.background = !k ? 'linear-gradient(90deg,#4cc9f0,#ffb627,#f15bb5)' : sk.base === 'rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : sk.base === 'lava' ? 'linear-gradient(135deg,#ff2e00,#ff9f1c 50%,#3a0a00)' : sk.deco === 'stripe' ? `linear-gradient(${sk.base} 42%,${sk.d} 42% 58%,${sk.base} 58%)` : sk.deco === 'camo' ? 'radial-gradient(circle at 30% 40%,#2f4a1f 22%,transparent 23%),radial-gradient(circle at 70% 65%,#2f4a1f 25%,transparent 26%),#5a7a3a' : sk.deco === 'stars' ? 'radial-gradient(circle at 25% 30%,#fff 4%,transparent 5%),radial-gradient(circle at 70% 60%,#fff 4%,transparent 5%),#3c096c' : sk.base;
+    sw.style.background = !k ? 'linear-gradient(90deg,#4cc9f0,#ffb627,#f15bb5)' : sk.base === 'rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : sk.base === 'lava' ? 'linear-gradient(135deg,#ff2e00,#ff9f1c 50%,#3a0a00)' : sk.deco === 'stripe' ? `linear-gradient(${sk.base} 42%,${sk.d} 42% 58%,${sk.base} 58%)` : sk.deco === 'camo' ? 'radial-gradient(circle at 30% 40%,#2f4a1f 22%,transparent 23%),radial-gradient(circle at 70% 65%,#2f4a1f 25%,transparent 26%),#5a7a3a' : sk.deco === 'neon' ? 'radial-gradient(#0b0f1a 50%,#00f5ff)' : sk.deco === 'ghost' ? 'linear-gradient(135deg,rgba(200,220,255,.9),rgba(200,220,255,.35))' : sk.deco === 'royal' ? 'linear-gradient(#5a189a 40%,#ffd60a 40% 60%,#5a189a 60%)' : sk.deco === 'grid' ? 'repeating-linear-gradient(90deg,#001219 0 6px,#00ff9c 6px 7px)' : sk.deco === 'stars' ? 'radial-gradient(circle at 25% 30%,#fff 4%,transparent 5%),radial-gradient(circle at 70% 60%,#fff 4%,transparent 5%),#3c096c' : sk.base;
     it.append(sw, mk('nm', k ? sk.name : 'Classic'), mk('ds', k ? '' : 'A random color each match'));
-    const owned = !k || ownedSkins.includes(k), b = document.createElement('button');
-    if (mySkin === k) { b.textContent = 'Using ✓'; b.disabled = true; b.className = 'secondary'; }
+    const owned = !k || ownedSkins.includes(k), b = document.createElement('button'), lockL = sk && sk.lvl && levelOf(xp) < sk.lvl ? sk.lvl : 0;
+    if (lockL && !owned) { it.classList.add('locked'); it.querySelector('.ds').textContent = 'Unlocks at level ' + lockL + ' · ' + sk.price + ' coins'; b.textContent = '🔒 Level ' + lockL; b.disabled = true; b.className = 'secondary'; }
+    else if (mySkin === k) { b.textContent = 'Using ✓'; b.disabled = true; b.className = 'secondary'; }
     else if (owned) { b.textContent = 'Use'; b.onclick = () => { mySkin = k; saveWallet(); renderShop(); }; }
     else { b.innerHTML = 'Buy · <i class="coin"></i> ' + sk.price; b.disabled = coins < sk.price; b.onclick = () => { if (coins < sk.price) return; coins -= sk.price; ownedSkins.push(k); mySkin = k; saveWallet(); renderShop(); }; }
     it.appendChild(b); sl.appendChild(it);
@@ -1376,7 +1442,9 @@ function renderShop() {
   for (const [k, c] of Object.entries(SPECIALS)) {
     const it = document.createElement('div'); it.className = 'item';
     it.append(mk('ic', c.icon), mk('nm', c.name), mk('ds', c.desc), mk('own', inv[k] > 0 ? 'You have ' + inv[k] : ''));
-    const b = document.createElement('button'); b.innerHTML = 'Buy · <i class="coin"></i> ' + c.price; b.disabled = coins < c.price;
+    const b = document.createElement('button'), lockL = c.lvl && levelOf(xp) < c.lvl ? c.lvl : 0;
+    if (lockL) { it.classList.add('locked'); b.textContent = '🔒 Level ' + lockL + ' · ' + c.price; b.disabled = true; b.className = 'secondary'; it.appendChild(b); pl.appendChild(it); continue; }
+    b.innerHTML = 'Buy · <i class="coin"></i> ' + c.price; b.disabled = coins < c.price;
     b.onclick = () => { if (coins < c.price) return; coins -= c.price; inv[k] = (inv[k] || 0) + 1; saveWallet(); renderShop(); };
     it.appendChild(b); pl.appendChild(it);
   }
@@ -1499,7 +1567,7 @@ $('leaveBtn').onclick = () => { location.href = location.pathname + location.sea
 nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') $('createBtn').click(); });
 
 // test hook
-window.__ia = { CARDS, get role() { return role; }, get myId() { return myId; }, get roomSlot() { return roomSlot; }, rooms: () => lastRooms, state: () => currentState(), keys, mouse, host: () => host };
+window.__ia = { CARDS, SPECIALS, get role() { return role; }, get myId() { return myId; }, get roomSlot() { return roomSlot; }, rooms: () => lastRooms, state: () => currentState(), keys, mouse, host: () => host };
 })();
 </script>
 </body>
