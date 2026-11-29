@@ -605,12 +605,18 @@ const SKINS = {
   galaxy:  { name: 'Galaxy',  price: 120, base: '#3c096c', css: '#7b2cbf', deco: 'stars' },
   rainbow: { name: 'Rainbow', price: 150, base: 'rainbow', css: '#c77dff', deco: 'shine' },
 };
-const SPECIALS = {
-  meteor:   { name: 'Meteor',      icon: '☄️', price: 60, dmg: 50, r: 5, desc: '50 damage, nothing blocks it' },
-  fullheal: { name: 'Full Repair', icon: '💖', price: 60, r: 5, desc: 'Back to full health' },
-  timewarp: { name: 'Time Warp',   icon: '⏳', price: 45, r: 5, desc: 'Take an extra turn' },
-  thief:    { name: 'Thief',       icon: '🦹', price: 35, r: 5, desc: 'Steal their best card' },
-  lucky:    { name: 'Lucky Draw',  icon: '🍀', price: 30, r: 5, desc: 'Your hand becomes rare cards' },
+const SPECIALS = { // bought in the shop; one use each, played any time
+  jackpot:    { name: 'Jackpot',      icon: '🎰', price: 50,  dmg: 1,  r: 5, desc: '10 to 80 damage, luck decides' },
+  lucky:      { name: 'Royal Flush',  icon: '👑', price: 60,  r: 5, desc: 'Your whole hand becomes Epic and Legendary cards' },
+  thief:      { name: 'Heist',        icon: '🦹', price: 60,  r: 5, desc: 'Steal their 2 best cards' },
+  timewarp:   { name: 'Time Stop',    icon: '⏳', price: 70,  r: 5, desc: 'Take 3 turns in a row' },
+  fullheal:   { name: 'Phoenix',      icon: '🔥', price: 70,  r: 5, desc: 'Back to full health, plus a Shield' },
+  overdrive:  { name: 'Overdrive',    icon: '⚡', price: 75,  r: 5, desc: 'Your next 3 attacks do double damage' },
+  forcefield: { name: 'Force Field',  icon: '🔰', price: 75,  r: 5, desc: 'Nothing can hurt you for their next 2 turns' },
+  meteor:     { name: 'Meteor Storm', icon: '☄️', price: 80,  dmg: 60, r: 5, desc: '60 damage, nothing blocks it' },
+  blackhole:  { name: 'Black Hole',   icon: '🕳️', price: 85,  r: 5, desc: 'Their hand is swallowed: they get 5 plain Attacks' },
+  dragon:     { name: 'Dragon',       icon: '🐉', price: 100, dmg: 40, r: 5, desc: '40 damage now, then burns them 10 on each of their next 3 turns' },
+  lifeswap:   { name: 'Life Swap',    icon: '🔄', price: 120, r: 5, desc: 'Swap health with your opponent' },
 };
 const anyCard = k => CARDS[k] || SPECIALS[k];
 const wallet = {
@@ -681,7 +687,7 @@ class CardHost {
     this.reset();
   }
   reset() {
-    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.played = 0; p.spN = -1; p.extra = false; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
+    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.played = 0; p.spN = -1; p.extra = 0; p.boost = 0; p.immune = 0; p.burn = 0; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
     this.started = this.players.length === 2; this.turn = Math.random() < 0.5 ? 0 : 1; this.winner = null; this.last = null; this.botT = 0; this.playN = 0;
     this.push();
   }
@@ -722,10 +728,13 @@ class CardHost {
     const p = this.players[pi], o = this.players[1 - pi], key = p.hand[i]; if (!key) return;
     const c = CARDS[key]; let dmg = 0, heal = 0, blocked = false, reflected = false, skip = false;
     p.played++; this.playN++;
-    if (c.dmg) {
-      if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, c.dmg); p.hp -= dmg; }
+    let base = c.dmg || 0, burn = 0;
+    if (base && p.boost > 0) { base *= 2; p.boost--; }               // Overdrive
+    if (base) {
+      if (o.immune > 0) blocked = true;                                // Force Field stops everything
+      else if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, base); p.hp -= dmg; }
       else if (o.shield && !c.pierce) { o.shield = false; blocked = true; }
-      else { dmg = Math.min(o.hp, c.dmg); o.hp -= dmg; if (c.drain) heal = Math.min(c.dmg, CARD_HP - p.hp); }
+      else { dmg = Math.min(o.hp, base); o.hp -= dmg; if (c.drain) heal = Math.min(c.dmg, CARD_HP - p.hp); }
     }
     if (c.heal) heal = Math.min(c.heal, CARD_HP - p.hp);
     p.hp += heal;
@@ -734,14 +743,18 @@ class CardHost {
     if (key === 'freeze') o.frozen = true;
     if (key === 'scramble') { o.hand = o.hand.map(() => drawCardKey()); o.fresh = -1; }
     if (key === 'peek') p.peekLeft = 2; else if (p.peekLeft > 0) p.peekLeft--;
+    if (key !== 'peek') {
+      if (o.immune > 0) o.immune--;                                    // one of the protected turns used up
+      if (p.burn > 0) { p.burn--; if (p.immune <= 0) { burn = Math.min(p.hp, 10); p.hp -= burn; } } // Dragon burn
+    }
     p.hand[i] = drawCardKey(); p.fresh = i; // new card goes in the same slot
     if (o.hp <= 0) this.winner = pi;
     else if (p.hp <= 0) this.winner = 1 - pi;
     else if (key === 'peek') {}                                   // free move: still your turn
     else if (o.frozen) { o.frozen = false; skip = true; }         // they skip, you go again
-    else if (p.extra) { p.extra = false; }                        // Time Warp: go again
+    else if (p.extra > 0) { p.extra--; }                          // Time Stop: go again
     else this.turn = 1 - pi;
-    this.last = { by: pi, card: key, dmg, heal, blocked, reflected, skip, seq: ++this.seq };
+    this.last = { by: pi, card: key, dmg, heal, blocked, reflected, skip, burn, seq: ++this.seq };
     this.botT = 0;
     this.push();
   }
@@ -749,28 +762,36 @@ class CardHost {
     if (!this.started || this.winner != null || !SPECIALS[k]) return;
     const pi = this.players.findIndex(p => p.id === id); if (pi < 0) return;
     const p = this.players[pi], o = this.players[1 - pi]; if (p.spN === this.playN) return;
-    p.spN = this.playN; let dmg = 0, heal = 0;
-    if (k === 'meteor') { dmg = Math.min(o.hp, SPECIALS.meteor.dmg); o.hp -= dmg; }
-    if (k === 'fullheal') { heal = CARD_HP - p.hp; p.hp = CARD_HP; }
-    if (k === 'timewarp') { if (this.turn === pi) p.extra = true; else this.turn = pi; }
-    if (k === 'lucky') { p.hand = p.hand.map(() => { let x; do x = drawCardKey(); while (CARDS[x].r < 3); return x; }); p.fresh = -1; }
-    if (k === 'thief') {
-      const val = x => (CARDS[x].dmg || 0) + (CARDS[x].heal || 0) + CARDS[x].r * 6;
+    p.spN = this.playN; let dmg = 0, heal = 0, blocked = false, swapped = false;
+    const val = x => (CARDS[x].dmg || 0) + (CARDS[x].heal || 0) + CARDS[x].r * 6;
+    const hurt = n => { if (o.immune > 0) { blocked = true; return; } dmg = Math.min(o.hp, n); o.hp -= dmg; };
+    if (k === 'meteor') hurt(60);
+    if (k === 'jackpot') hurt(10 * (1 + Math.floor(Math.random() * 8)));
+    if (k === 'dragon') { hurt(40); if (!blocked) o.burn = 3; }
+    if (k === 'fullheal') { heal = CARD_HP - p.hp; p.hp = CARD_HP; p.shield = true; }
+    if (k === 'timewarp') { if (this.turn !== pi) this.turn = pi; p.extra += 2; }
+    if (k === 'overdrive') p.boost = 3;
+    if (k === 'forcefield') p.immune = 2;
+    if (k === 'lifeswap') { const t = p.hp; p.hp = o.hp; o.hp = t; swapped = true; }
+    if (k === 'lucky') { p.hand = p.hand.map(() => { let x; do x = drawCardKey(); while (CARDS[x].r < 4); return x; }); p.fresh = -1; }
+    if (k === 'blackhole') { o.hand = o.hand.map(() => 'attack'); o.fresh = -1; o.peekLeft = 0; }
+    if (k === 'thief') for (let n = 0; n < 2; n++) {
       let bi = 0, wi = 0; o.hand.forEach((x, i) => { if (val(x) > val(o.hand[bi])) bi = i; }); p.hand.forEach((x, i) => { if (val(x) < val(p.hand[wi])) wi = i; });
+      if (val(o.hand[bi]) <= val(p.hand[wi])) break;
       p.hand[wi] = o.hand[bi]; p.fresh = wi; o.hand[bi] = drawCardKey();
     }
     if (o.hp <= 0) this.winner = pi;
-    this.last = { by: pi, card: k, special: true, dmg, heal, blocked: false, reflected: false, skip: false, seq: ++this.seq };
+    this.last = { by: pi, card: k, special: true, dmg, heal, blocked, swapped, reflected: false, skip: false, seq: ++this.seq };
     this.botT = 0; this.push();
   }
   viewFor(id) {
     const pi = Math.max(0, this.players.findIndex(p => p.id === id)), me = this.players[pi], o = this.players[1 - pi];
     return {
       t: 'cs', started: this.started, name: this.name,
-      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft, played: me.played, spOk: me.spN !== this.playN, sk: me.sk || '' },
-      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, shield: o.shield, sk: o.sk || '', hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
+      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft, played: me.played, boost: me.boost, immune: me.immune, burn: me.burn, extra: me.extra, spOk: me.spN !== this.playN, sk: me.sk || '' },
+      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, shield: o.shield, sk: o.sk || '', boost: o.boost, immune: o.immune, burn: o.burn, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
       myTurn: this.started && this.winner == null && this.turn === pi,
-      last: this.last ? { special: !!this.last.special, card: this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
+      last: this.last ? { special: !!this.last.special, card: this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, swapped: !!this.last.swapped, burn: this.last.burn || 0, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
       over: this.winner == null ? null : (this.winner === pi ? 'win' : 'lose'),
     };
   }
@@ -885,6 +906,9 @@ function drawCardScene(dt) {
     drawTank({ x: 0, y: 0, a: facing, ta: facing, c: color, n: '', hp: 0, sh: false }, false);
     ctx.restore();
     if (who && who.mirror) { ctx.save(); ctx.setLineDash([10, 8]); ctx.strokeStyle = 'rgba(220,220,255,.8)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 108, 0, 7); ctx.stroke(); ctx.restore(); }
+    if (who && who.immune > 0) { ctx.strokeStyle = 'rgba(255,214,10,.9)'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, y, 118, 0, 7); ctx.stroke(); }
+    if (who) { const tags = []; if (who.immune > 0) tags.push('🔰 ' + who.immune); if (who.boost > 0) tags.push('⚡x2 ' + who.boost); if (who.burn > 0) tags.push('🔥 ' + who.burn); if (who.extra > 0) tags.push('⏳ +' + who.extra);
+      if (tags.length) { ctx.fillStyle = '#fee440'; ctx.font = '700 22px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(tags.join('   '), x, y + 134); } }
     if (who && who.shield) { ctx.strokeStyle = 'rgba(120,200,255,.85)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, 95, 0, 7); ctx.stroke(); }
     // name + health bar
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#fff'; ctx.font = '700 30px system-ui';
@@ -898,7 +922,7 @@ function drawCardScene(dt) {
   big(P.opp, st.opp, (st.opp && skinCode(st.opp.sk)) || '#ff6b6b', Math.PI, false);
   // opponent's hidden hand
   if (st.opp) for (let i = 0; i < st.opp.count; i++) {
-    const cx = P.opp[0] - (st.opp.count - 1) * 22 + i * 44, cy = P.opp[1] + 170;
+    const cx = P.opp[0] - (st.opp.count - 1) * 22 + i * 44, cy = P.opp[1] + 182;
     if (i === 0 && st.opp.hand) { ctx.fillStyle = '#fee440'; ctx.font = '600 18px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👁️ You can see their cards', P.opp[0], cy + 46); }
     ctx.fillStyle = '#26324a'; ctx.strokeStyle = '#5a6b88'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.roundRect ? ctx.roundRect(cx - 18, cy - 26, 36, 52, 6) : ctx.rect(cx - 18, cy - 26, 36, 52); ctx.fill(); ctx.stroke();
@@ -942,7 +966,7 @@ function drawCardScene(dt) {
     const c = anyCard(st.last.card);
     ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.font = '600 24px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const who = st.last.mine ? 'You' : (st.opp ? st.opp.n : 'Opponent');
-    const L = st.last, tail = L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '';
+    const L = st.last, tail = L.swapped ? ': health swapped!' : L.burn ? (L.dmg ? ' for ' + L.dmg : '') + ' (and burned for ' + L.burn + ')' : L.reflected ? ': a Mirror bounced it back for ' + L.dmg + '!' : L.blocked ? ' (blocked!)' : L.dmg ? ' for ' + L.dmg + (L.heal ? ', healed ' + L.heal : '') : L.heal ? ' +' + L.heal : L.card === 'freeze' && L.skip ? (L.mine ? ': they skip a turn' : ': you skip a turn') : '';
     ctx.fillText(who + (st.last.special ? ' used special ' : ' played ') + c.icon + ' ' + c.name + tail, W / 2, 120);
   }
 }
