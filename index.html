@@ -901,10 +901,11 @@ class CardHost {
 
 let endFx = null;
 let game = 'battle', cardState = null, lastCardSeq = 0, cardFx = [], menuMode = 'battle', wonSeq = -1, lastReward = 0, lastK = null;
+const fxLand = f => anyCard(f.card).dmg ? 0.7 : 0.25; // when a played card's effect reaches the tanks
 function onCardState(st) {
-  cardState = st; lastSnapT = performance.now();
+  const prev = cardState; cardState = st; lastSnapT = performance.now();
   if (st.last && st.last.seq !== lastCardSeq) {
-    if (lastCardSeq || st.last.seq === 1) cardFx.push({ ...st.last, t: 0 });
+    if (lastCardSeq || st.last.seq === 1) cardFx.push({ ...st.last, t: 0, hp0: prev && prev.me ? [prev.me.hp, prev.opp ? prev.opp.hp : null] : null });
     lastCardSeq = st.last.seq;
     if (st.last.special && st.last.mine && inv[st.last.card] > 0) { inv[st.last.card]--; saveWallet(); }
   }
@@ -1013,11 +1014,13 @@ function drawCardScene(dt) {
     // name + health bar
     ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillStyle = '#fff'; ctx.font = '700 30px system-ui';
     ctx.fillText(who ? who.n + (mine ? ' (you)' : '') : 'Waiting…', x, y - 150);
-    const hp = who ? who.hp : CARD_HP, bw = 300;
+    const ov = hpOv && hpOv[mine ? 0 : 1], hp = who ? (ov != null ? ov : who.hp) : CARD_HP, bw = 300;
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - bw / 2, y - 135, bw, 26);
     ctx.fillStyle = hp > 50 ? '#80ed99' : hp > 25 ? '#fee440' : '#ff6b6b'; ctx.fillRect(x - bw / 2, y - 135, bw * hp / CARD_HP, 26);
     ctx.fillStyle = '#0b0f16'; ctx.font = '700 20px system-ui'; ctx.textBaseline = 'middle'; ctx.fillText(hp + ' / ' + CARD_HP, x, y - 122);
   };
+  // health bars wait until the played card actually lands
+  const pend = cardFx.find(f => f.hp0 && f.t < fxLand(f)), hpOv = pend ? pend.hp0 : null;
   const BLAST = 1.1, wreck = side => endFx && endFx.t > BLAST && (endFx.win ? side === 'opp' : side === 'me');
   big(P.me, st.me, wreck('me') ? '#2b2b2b' : skinCode(st.me.sk) || '#4cc9f0', 0, true);
   big(P.opp, st.opp, wreck('opp') ? '#2b2b2b' : (st.opp && skinCode(st.opp.sk)) || '#ff6b6b', Math.PI, false);
@@ -1064,7 +1067,7 @@ function drawCardScene(dt) {
     }
   }
   cardFx = cardFx.filter(f => f.t < 2);
-  if (endFx) drawEndFx(dt, endFx.win ? P.opp : P.me);
+  if (endFx && !pend) drawEndFx(dt, endFx.win ? P.opp : P.me);
   // what was just played (text)
   if (st.last) {
     const c = anyCard(st.last.card);
