@@ -620,6 +620,9 @@ const SKINS = {
   ghost:   { name: 'Ghost',   price: 450, lvl: 5,  base: 'rgba(210,225,255,.38)', css: '#c8dcff', deco: 'ghost' },
   royal:   { name: 'Royal',   price: 650, lvl: 7,  base: '#5a189a', css: '#c77dff', deco: 'royal' },
   cyber:   { name: 'Cyber',   price: 1000, lvl: 10, base: '#001219', css: '#00ff9c', deco: 'grid' },
+  storm:   { name: 'Lightning', price: 1100, lvl: 11, base: '#1d1f3a', css: '#ffe347', deco: 'bolt' },
+  diamond: { name: 'Diamond', price: 1300, lvl: 13, base: '#a5f3ff', css: '#a5f3ff', deco: 'facets' },
+  inferno: { name: 'Inferno', price: 1600, lvl: 15, base: 'lava', css: '#ff3d00', deco: 'flames' },
 };
 const SPECIALS = { // bought in the shop; one use each, played any time
   jackpot:    { name: 'Jackpot',      icon: '🎰', price: 50,  dmg: 1,  r: 5, desc: '10 to 80 damage, luck decides' },
@@ -642,6 +645,11 @@ const SPECIALS = { // bought in the shop; one use each, played any time
   oracle:     { name: 'Oracle',       icon: '🔮', price: 550,  lvl: 7,  r: 5, desc: 'See their cards for the rest of the game' },
   armageddon: { name: 'Armageddon',   icon: '🌋', price: 700,  lvl: 8,  dmg: 60, r: 5, desc: '60 damage to them, 30 to you (you keep at least 1)' },
   noluck:     { name: 'No Luck',      icon: '🐈‍⬛', price: 850,  lvl: 9,  r: 5, desc: 'Their hand turns into Attacks, and they only draw Attacks for the rest of the game' },
+  earthquake: { name: 'Earthquake',   icon: '🌍', price: 1100, lvl: 11, dmg: 50, r: 5, desc: '50 damage and smashes their hidden Shield and Mirror' },
+  shrink:     { name: 'Shrink Ray',   icon: '🔻', price: 1200, lvl: 12, r: 5, desc: 'Their cards do half damage for the rest of the game' },
+  poison:     { name: 'Poison',       icon: '🧪', price: 1300, lvl: 13, r: 5, desc: 'Every card they play costs them 8 health, for the rest of the game' },
+  sabotage:   { name: 'Sabotage',     icon: '🔌', price: 1400, lvl: 14, r: 5, desc: 'They can not use special cards for the rest of the game' },
+  supernova:  { name: 'Supernova',    icon: '🌟', price: 1600, lvl: 15, dmg: 100, r: 5, desc: '100 damage: wipes them out unless something saves them' },
   doom:       { name: 'Doom',         icon: '💀', price: 1000, lvl: 10, dmg: 1, r: 5, desc: 'Cut their health in half, and they can never heal again' },
 };
 const SECRET_CARDS = new Set(['shield', 'mirror']); // opponent only sees "played a card"
@@ -696,6 +704,9 @@ function tankDeco(c) { // drawn in the tank body's frame: body is the rect (-16,
   else if (sk.deco === 'camo') { ctx.fillStyle = '#2f4a1f'; for (const [x, y, r] of [[-9, -5, 5], [4, 4, 6], [8, -7, 4], [-5, 7, 3.5]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); } ctx.fillStyle = '#8a9a5b'; ctx.beginPath(); ctx.arc(-1, -1, 3, 0, 7); ctx.fill(); }
   else if (sk.deco === 'shine') { ctx.fillStyle = 'rgba(255,255,255,.45)'; const x = ((performance.now() / 12) % 70) - 35; ctx.beginPath(); ctx.moveTo(x - 4, -12); ctx.lineTo(x + 4, -12); ctx.lineTo(x - 2, 12); ctx.lineTo(x - 10, 12); ctx.closePath(); ctx.fill(); }
   else if (sk.deco === 'cracks') { ctx.strokeStyle = '#3a0a00'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-14, -8); ctx.lineTo(-6, -2); ctx.lineTo(-10, 6); ctx.moveTo(2, -11); ctx.lineTo(6, -3); ctx.lineTo(14, 1); ctx.moveTo(4, 11); ctx.lineTo(8, 4); ctx.stroke(); }
+  else if (sk.deco === 'bolt') { const on = Math.sin(performance.now() / 140) > -0.3; ctx.fillStyle = on ? '#ffe347' : 'rgba(255,227,71,.35)'; ctx.beginPath(); ctx.moveTo(2, -12); ctx.lineTo(-6, 1); ctx.lineTo(-1, 1); ctx.lineTo(-4, 12); ctx.lineTo(6, -2); ctx.lineTo(1, -2); ctx.closePath(); ctx.fill(); }
+  else if (sk.deco === 'facets') { ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1; ctx.beginPath(); for (const [a, b, c2, d] of [[-16, 0, 0, -12], [0, -12, 16, 0], [16, 0, 0, 12], [0, 12, -16, 0], [-8, -6, 8, 6], [8, -6, -8, 6]]) { ctx.moveTo(a, b); ctx.lineTo(c2, d); } ctx.stroke(); const x = ((performance.now() / 10) % 60) - 30; ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(x, -12, 3, 24); }
+  else if (sk.deco === 'flames') { const t = performance.now() / 120; ctx.fillStyle = '#ffd60a'; for (let i = 0; i < 5; i++) { const x = -13 + i * 6.5, h = 7 + 4 * Math.sin(t + i * 1.7); ctx.beginPath(); ctx.moveTo(x - 3, 12); ctx.quadraticCurveTo(x, 12 - h * 2, x + 3, 12); ctx.fill(); } }
   else if (sk.deco === 'stars') { ctx.fillStyle = '#fff'; const tw = performance.now() / 300; for (const [x, y, i] of [[-11, -7, 0], [-3, 6, 1], [6, -5, 2], [11, 8, 3], [-12, 8, 4], [1, -9, 5]]) { ctx.globalAlpha = 0.5 + 0.5 * Math.sin(tw + i * 1.7); ctx.fillRect(x, y, 1.8, 1.8); } ctx.globalAlpha = 1; }
   ctx.restore();
 }
@@ -734,7 +745,7 @@ class CardHost {
     this.reset();
   }
   reset() {
-    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.played = 0; p.spN = -1; p.extra = 0; p.boost = 0; p.immune = 0; p.burn = 0; p.bomb = 0; p.revive = false; p.noHeal = false; p.cursed = false; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
+    for (const p of this.players) { p.hp = CARD_HP; p.shield = false; p.mirror = false; p.frozen = false; p.peekLeft = 0; p.played = 0; p.spN = -1; p.extra = 0; p.boost = 0; p.immune = 0; p.burn = 0; p.bomb = 0; p.revive = false; p.noHeal = false; p.cursed = false; p.weak = false; p.poison = false; p.jammed = false; p.hand = []; p.fresh = -1; for (let i = 0; i < HAND_SIZE; i++) p.hand.push(drawCardKey()); }
     this.started = this.players.length === 2; this.turn = Math.random() < 0.5 ? 0 : 1; this.winner = null; this.last = null; this.botT = 0; this.playN = 0;
     this.push();
   }
@@ -777,6 +788,7 @@ class CardHost {
     p.played++; this.playN++;
     let base = c.dmg || 0, burn = 0, boom = false;
     if (base && p.boost > 0) { base *= 2; p.boost--; }               // Overdrive
+    if (base && p.weak) base = Math.ceil(base / 2);                  // Shrink Ray
     if (base) {
       if (o.immune > 0) blocked = true;                                // Force Field stops everything
       else if (o.mirror && !c.pierce) { o.mirror = false; reflected = true; dmg = Math.min(p.hp, base); p.hp -= dmg; if (c.drain && !o.noHeal) { heal = Math.min(c.dmg, CARD_HP - o.hp); o.hp += heal; } }
@@ -799,6 +811,7 @@ class CardHost {
     if (key !== 'peek') {
       if (o.immune > 0) o.immune--;                                    // one of the protected turns used up
       if (p.burn > 0) { p.burn--; if (p.immune <= 0) { burn = Math.min(p.hp, 10); p.hp -= burn; } } // Dragon burn
+      if (p.poison && p.immune <= 0 && p.hp > 0) { const pz = Math.min(p.hp, 8); p.hp -= pz; burn += pz; } // Poison
       if (p.bomb > 0 && o.hp > 0) { p.bomb--; if (p.bomb === 0) { p.hp = 0; boom = true; } }       // Time Bomb: nothing stops it
     }
     p.hand[i] = drawFor(p); p.fresh = i; // new card goes in the same slot
@@ -817,7 +830,7 @@ class CardHost {
   special(id, k) { // bought one-use cards: any time, at most one between two regular plays
     if (!this.started || this.winner != null || !SPECIALS[k]) return;
     const pi = this.players.findIndex(p => p.id === id); if (pi < 0) return;
-    const p = this.players[pi], o = this.players[1 - pi]; if (p.spN === this.playN) return;
+    const p = this.players[pi], o = this.players[1 - pi]; if (p.spN === this.playN || p.jammed) return;
     p.spN = this.playN; let dmg = 0, heal = 0, blocked = false, swapped = false;
     const val = x => (CARDS[x].dmg || 0) + (CARDS[x].heal || 0) + CARDS[x].r * 6;
     const hurt = n => { if (o.immune > 0) { blocked = true; return; } dmg = Math.min(o.hp, n); o.hp -= dmg; };
@@ -831,6 +844,11 @@ class CardHost {
     if (k === 'timebomb') o.bomb = 2;
     if (k === 'lifeswap') { const t = p.hp; p.hp = o.hp; o.hp = t; swapped = true; }
     if (k === 'lucky') { p.hand = p.hand.map(() => { if (p.cursed) return 'attack'; let x; do x = drawCardKey(); while (CARDS[x].r < 4); return x; }); p.fresh = -1; }
+    if (k === 'earthquake') { hurt(50); o.shield = false; o.mirror = false; }
+    if (k === 'shrink') o.weak = true;
+    if (k === 'poison') o.poison = true;
+    if (k === 'sabotage') o.jammed = true;
+    if (k === 'supernova') hurt(100);
     if (k === 'noluck') { o.cursed = true; o.hand = o.hand.map(() => 'attack'); o.fresh = -1; }
     if (k === 'blackhole') { o.hand = o.hand.map(() => 'attack'); o.fresh = -1; o.peekLeft = 0; }
     if (k === 'thief') for (let n = 0; n < 2; n++) {
@@ -863,8 +881,8 @@ class CardHost {
     const pi = Math.max(0, this.players.findIndex(p => p.id === id)), me = this.players[pi], o = this.players[1 - pi];
     return {
       t: 'cs', started: this.started, name: this.name,
-      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft, played: me.played, boost: me.boost, immune: me.immune, burn: me.burn, extra: me.extra, bomb: me.bomb, revive: me.revive, noHeal: me.noHeal, cursed: !!me.cursed, spOk: me.spN !== this.playN, sk: me.sk || '' },
-      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, sk: o.sk || '', boost: o.boost, immune: o.immune, burn: o.burn, bomb: o.bomb, noHeal: o.noHeal, cursed: !!o.cursed, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
+      me: { n: me.n, hp: me.hp, hand: me.hand.slice(), shield: me.shield, fresh: me.fresh, mirror: me.mirror, peekLeft: me.peekLeft, played: me.played, boost: me.boost, immune: me.immune, burn: me.burn, extra: me.extra, bomb: me.bomb, revive: me.revive, noHeal: me.noHeal, cursed: !!me.cursed, weak: !!me.weak, poison: !!me.poison, jammed: !!me.jammed, spOk: me.spN !== this.playN && !me.jammed, sk: me.sk || '' },
+      opp: o ? { n: o.n, hp: o.hp, count: o.hand.length, sk: o.sk || '', boost: o.boost, immune: o.immune, burn: o.burn, bomb: o.bomb, noHeal: o.noHeal, cursed: !!o.cursed, weak: !!o.weak, poison: !!o.poison, jammed: !!o.jammed, hand: me.peekLeft > 0 ? o.hand.slice() : null } : null,
       myTurn: this.started && this.winner == null && this.turn === pi,
       last: this.last ? { special: !!this.last.special, card: (this.last.by !== pi && SECRET_CARDS.has(this.last.card)) ? 'secret' : this.last.card, dmg: this.last.dmg, heal: this.last.heal, blocked: this.last.blocked, swapped: !!this.last.swapped, burn: this.last.burn || 0, boom: !!this.last.boom, copied: this.last.copied || '', revived: !!this.last.revived, reflected: this.last.reflected, skip: this.last.skip, seq: this.last.seq, mine: this.last.by === pi } : null,
       over: this.winner == null ? null : (this.winner === pi ? 'win' : 'lose'),
@@ -1011,7 +1029,7 @@ function drawCardScene(dt) {
     ctx.restore();
     if (who && who.mirror) { ctx.save(); ctx.setLineDash([10, 8]); ctx.strokeStyle = 'rgba(220,220,255,.8)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 108, 0, 7); ctx.stroke(); ctx.restore(); }
     if (who && who.immune > 0) { ctx.strokeStyle = 'rgba(255,214,10,.9)'; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(x, y, 118, 0, 7); ctx.stroke(); }
-    if (who) { const tags = []; if (who.immune > 0) tags.push('🔰 ' + who.immune); if (who.boost > 0) tags.push('⚡x2 ' + who.boost); if (who.burn > 0) tags.push('🔥 ' + who.burn); if (who.extra > 0) tags.push('⏳ +' + who.extra); if (who.revive) tags.push('👼'); if (who.noHeal) tags.push('💀 no healing'); if (who.cursed) tags.push('🐈‍⬛ no luck'); if (who.bomb > 0) tags.push('⏰ ' + who.bomb + (who.bomb === 1 ? ' move left' : ' moves left'));
+    if (who) { const tags = []; if (who.immune > 0) tags.push('🔰 ' + who.immune); if (who.boost > 0) tags.push('⚡x2 ' + who.boost); if (who.burn > 0) tags.push('🔥 ' + who.burn); if (who.extra > 0) tags.push('⏳ +' + who.extra); if (who.revive) tags.push('👼'); if (who.noHeal) tags.push('💀 no healing'); if (who.cursed) tags.push('🐈‍⬛ no luck'); if (who.weak) tags.push('🔻 half damage'); if (who.poison) tags.push('🧪 poisoned'); if (who.jammed) tags.push('🔌 no specials'); if (who.bomb > 0) tags.push('⏰ ' + who.bomb + (who.bomb === 1 ? ' move left' : ' moves left'));
       if (tags.length) { ctx.fillStyle = '#fee440'; ctx.font = '700 22px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(tags.join('   '), x, y + 134); } }
     if (who && who.shield) { ctx.strokeStyle = 'rgba(120,200,255,.85)'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(x, y, 95, 0, 7); ctx.stroke(); }
     // name + health bar
@@ -1435,7 +1453,7 @@ function renderShop() {
   for (const k of ['', ...Object.keys(SKINS)]) {
     const sk = SKINS[k], it = document.createElement('div'); it.className = 'item' + (mySkin === k ? ' on' : '');
     const sw = document.createElement('div'); sw.className = 'sw';
-    sw.style.background = !k ? 'linear-gradient(90deg,#4cc9f0,#ffb627,#f15bb5)' : sk.base === 'rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : sk.base === 'lava' ? 'linear-gradient(135deg,#ff2e00,#ff9f1c 50%,#3a0a00)' : sk.deco === 'stripe' ? `linear-gradient(${sk.base} 42%,${sk.d} 42% 58%,${sk.base} 58%)` : sk.deco === 'camo' ? 'radial-gradient(circle at 30% 40%,#2f4a1f 22%,transparent 23%),radial-gradient(circle at 70% 65%,#2f4a1f 25%,transparent 26%),#5a7a3a' : sk.deco === 'neon' ? 'radial-gradient(#0b0f1a 50%,#00f5ff)' : sk.deco === 'ghost' ? 'linear-gradient(135deg,rgba(200,220,255,.9),rgba(200,220,255,.35))' : sk.deco === 'royal' ? 'linear-gradient(#5a189a 40%,#ffd60a 40% 60%,#5a189a 60%)' : sk.deco === 'grid' ? 'repeating-linear-gradient(90deg,#001219 0 6px,#00ff9c 6px 7px)' : sk.deco === 'stars' ? 'radial-gradient(circle at 25% 30%,#fff 4%,transparent 5%),radial-gradient(circle at 70% 60%,#fff 4%,transparent 5%),#3c096c' : sk.base;
+    sw.style.background = !k ? 'linear-gradient(90deg,#4cc9f0,#ffb627,#f15bb5)' : sk.base === 'rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : sk.base === 'lava' ? 'linear-gradient(135deg,#ff2e00,#ff9f1c 50%,#3a0a00)' : sk.deco === 'stripe' ? `linear-gradient(${sk.base} 42%,${sk.d} 42% 58%,${sk.base} 58%)` : sk.deco === 'camo' ? 'radial-gradient(circle at 30% 40%,#2f4a1f 22%,transparent 23%),radial-gradient(circle at 70% 65%,#2f4a1f 25%,transparent 26%),#5a7a3a' : sk.deco === 'bolt' ? 'linear-gradient(115deg,#1d1f3a 45%,#ffe347 45% 55%,#1d1f3a 55%)' : sk.deco === 'facets' ? 'conic-gradient(#a5f3ff,#ffffff,#7ad7f0,#ffffff,#a5f3ff)' : sk.deco === 'flames' ? 'linear-gradient(0deg,#ffd60a,#ff3d00 50%,#5a0000)' : sk.deco === 'neon' ? 'radial-gradient(#0b0f1a 50%,#00f5ff)' : sk.deco === 'ghost' ? 'linear-gradient(135deg,rgba(200,220,255,.9),rgba(200,220,255,.35))' : sk.deco === 'royal' ? 'linear-gradient(#5a189a 40%,#ffd60a 40% 60%,#5a189a 60%)' : sk.deco === 'grid' ? 'repeating-linear-gradient(90deg,#001219 0 6px,#00ff9c 6px 7px)' : sk.deco === 'stars' ? 'radial-gradient(circle at 25% 30%,#fff 4%,transparent 5%),radial-gradient(circle at 70% 60%,#fff 4%,transparent 5%),#3c096c' : sk.base;
     it.append(sw, mk('nm', k ? sk.name : 'Classic'), mk('ds', k ? '' : 'A random color each match'));
     const owned = !k || ownedSkins.includes(k), b = document.createElement('button'), lockL = sk && sk.lvl && levelOf(xp) < sk.lvl ? sk.lvl : 0;
     if (lockL && !owned) { it.classList.add('locked'); it.querySelector('.ds').textContent = 'Unlocks at level ' + lockL + ' · ' + sk.price + ' coins'; b.textContent = '🔒 Level ' + lockL; b.disabled = true; b.className = 'secondary'; }
