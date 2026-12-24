@@ -85,6 +85,9 @@
   #rematchBtn{pointer-events:auto;width:auto;margin:0;padding:10px 22px}
   #status{color:#ff7a7a;min-height:20px;font-size:13px}
   .hidden{display:none!important}
+  .titleRow{display:flex;justify-content:space-between;align-items:center}
+  .sndBtn{width:auto;margin:0;padding:6px 11px;font-size:17px;line-height:1.2}
+  .shopHead .sndBtn{margin:0 auto 0 12px}
   .coinRow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 8px;font-size:14px}
   .coinRow b{color:#ffd60a}
   .coin{display:inline-block;width:1.1em;height:1.1em;border-radius:50%;vertical-align:-.2em;box-sizing:border-box;position:relative;font-style:normal;
@@ -120,11 +123,11 @@
 <canvas id="game"></canvas>
 
 <div id="hud" class="hidden">
-  <div class="pill" id="invite"><span id="roomLabel"></span><button id="copyBtn">Copy invite link</button><button id="leaveBtn" class="secondary">Leave</button></div>
+  <div class="pill" id="invite"><span id="roomLabel"></span><button id="copyBtn">Copy invite link</button><button class="sndBtn secondary" data-snd="none"></button><button id="leaveBtn" class="secondary">Leave</button></div>
   <div class="pill" id="board"></div>
 </div>
 <div id="feed"></div>
-<button id="missileBtn" class="hidden"></button>
+<button id="missileBtn" class="hidden" data-snd="none"></button>
 <div id="coinToast" class="hidden"></div>
 <div id="cardUI" class="hidden">
   <div id="cardStatus"></div>
@@ -137,7 +140,7 @@
 
 <div class="overlay hidden" id="shop">
   <div class="card shopCard">
-    <div class="shopHead"><h1>Shop</h1><span class="coins"><i class="coin"></i> <b id="shopCoins">0</b><span class="lvTag">⭐ Lv <span id="shopLvl">1</span></span></span></div>
+    <div class="shopHead"><h1>Shop</h1><button class="sndBtn secondary" data-snd="none"></button><span class="coins"><i class="coin"></i> <b id="shopCoins">0</b><span class="lvTag">⭐ Lv <span id="shopLvl">1</span></span></span></div>
     <p>Win card games (up to 25 coins, more if you win with fewer cards) and get 5 coins for every tank you destroy in battle. Every level you reach multiplies the coins you earn by another ×0.5, and unlocks new 🔒 items.</p>
     <h3>Tank skins <small>(battle mode, and your tank in card mode)</small></h3>
     <div id="skinList" class="shopGrid"></div>
@@ -148,7 +151,7 @@
 </div>
 <div class="overlay" id="menu">
   <div class="card">
-    <h1>Iron <span>Arena</span></h1>
+    <div class="titleRow"><h1>Iron <span>Arena</span></h1><button class="sndBtn secondary" data-snd="none"></button></div>
     <p>Online tank battles. Join a room below or create your own.</p>
     <div class="modes"><button class="mode on" data-mode="battle">⚔️ Battle mode</button><button class="mode" data-mode="cards">🃏 Card mode</button></div>
     <div id="modeHelp" class="mhelp"></div>
@@ -670,7 +673,7 @@ const multTxt = m => (Math.round(m * 10) / 10).toString();
 function addXp(n) {
   const before = levelOf(xp); xp += n; wallet.set('xp', xp); updateCoinUi();
   const after = levelOf(xp);
-  if (after > before) setTimeout(() => showToast('⭐ LEVEL UP! Level ' + after + ' · coins ×' + multTxt(coinMult(after)), 2600), 1900);
+  if (after > before) setTimeout(() => { Sfx.play('level', { delay: game === 'cards' ? 1.6 : 0 }); showToast('⭐ LEVEL UP! Level ' + after + ' · coins ×' + multTxt(coinMult(after)), 2600); }, 1900);
 }
 function earn(base, xpGain, why) { const n = Math.round(base * coinMult()); addCoins(n, why + ' · +' + xpGain + ' XP'); addXp(xpGain); return n; }
 let toastT = null;
@@ -680,7 +683,7 @@ function showToast(html, ms) {
   clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; toastT = setTimeout(() => el.classList.add('hidden'), 450); }, ms || 1800);
 }
 function addCoins(n, why) {
-  if (!(n > 0)) return; coins += n; saveWallet();
+  if (!(n > 0)) return; coins += n; saveWallet(); Sfx.play('coin', { delay: 0.1 });
   showToast('+' + n + ' <i class="coin"></i>' + (why ? ' ' + why : ''));
 }
 function cardWinCoins(played) { return played <= 5 ? 25 : Math.max(5, 25 - 2 * (played - 5)); }
@@ -709,6 +712,132 @@ function tankDeco(c) { // drawn in the tank body's frame: body is the rect (-16,
   else if (sk.deco === 'flames') { const t = performance.now() / 120; ctx.fillStyle = '#ffd60a'; for (let i = 0; i < 5; i++) { const x = -13 + i * 6.5, h = 7 + 4 * Math.sin(t + i * 1.7); ctx.beginPath(); ctx.moveTo(x - 3, 12); ctx.quadraticCurveTo(x, 12 - h * 2, x + 3, 12); ctx.fill(); } }
   else if (sk.deco === 'stars') { ctx.fillStyle = '#fff'; const tw = performance.now() / 300; for (const [x, y, i] of [[-11, -7, 0], [-3, 6, 1], [6, -5, 2], [11, 8, 3], [-12, 8, 4], [1, -9, 5]]) { ctx.globalAlpha = 0.5 + 0.5 * Math.sin(tw + i * 1.7); ctx.fillRect(x, y, 1.8, 1.8); } ctx.globalAlpha = 1; }
   ctx.restore();
+}
+
+// ---------- sound (all synthesized with Web Audio, no files to download) ----------
+const Sfx = (() => {
+  let ac = null, master = null, noiseBuf = null, muted = !!wallet.get('muted', false), gestureT = -1e9;
+  const VOLUME = 1.3, lastPlay = {};
+  function init() {
+    if (ac) return;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    try { ac = new AC(); } catch (e) { return; }
+    const comp = ac.createDynamicsCompressor(); // keeps many explosions at once from distorting
+    comp.threshold.value = -14; comp.ratio.value = 8; comp.attack.value = 0.002; comp.release.value = 0.2;
+    master = ac.createGain(); master.gain.value = muted ? 0 : VOLUME;
+    master.connect(comp); comp.connect(ac.destination);
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  // Browsers only allow sound after a tap, click or key press; phones also pause it after a call or app switch.
+  function unlock() {
+    gestureT = performance.now(); if (muted) return;
+    init(); if (ac && ac.state !== 'running') { try { const r = ac.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+  }
+  for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlock, { capture: true, passive: true });
+
+  // building blocks: t = start time, d = length, v = volume
+  function env(t, d, v, atk) {
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(v, t + (atk || 0.004)); g.gain.exponentialRampToValueAtTime(0.0001, t + d); return g;
+  }
+  function tone(out, type, f0, f1, t, d, v, atk) {
+    const o = ac.createOscillator(), g = env(t, d, v, atk); o.type = type;
+    o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + d);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + d + 0.02);
+  }
+  function noise(out, type, f0, f1, q, t, d, v, atk) {
+    const n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = env(t, d, v, atk); n.buffer = noiseBuf; n.loop = true;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + d);
+    n.connect(f); f.connect(g); g.connect(out); n.start(t, Math.random() * 1.5); n.stop(t + d + 0.02);
+  }
+  const notes = (out, type, list, t, gap, d, v) => list.forEach((f, i) => tone(out, type, f, f, t + i * gap, d, v));
+
+  const SOUNDS = {
+    click(o, t) { tone(o, 'triangle', 900, 500, t, 0.09, 0.7); },
+    equip(o, t) { notes(o, 'triangle', [520, 780], t, 0.07, 0.16, 0.45); },
+    buy(o, t) { noise(o, 'highpass', 5000, 7000, 1, t, 0.05, 0.5); notes(o, 'square', [1047, 1568], t + 0.05, 0.08, 0.35, 0.24); },
+    coin(o, t) { notes(o, 'square', [988, 1319], t, 0.08, 0.32, 0.24); },
+    level(o, t) { notes(o, 'triangle', [523, 659, 784, 1047, 1319], t, 0.09, 0.35, 0.28); },
+    shot(o, t) { noise(o, 'lowpass', 3500, 300, 1, t, 0.22, 1.6); tone(o, 'triangle', 260, 60, t, 0.18, 1.1); },
+    hit(o, t) { tone(o, 'square', 420, 160, t, 0.14, 0.4); noise(o, 'bandpass', 2600, 1200, 3, t, 0.16, 1.4); tone(o, 'sine', 150, 60, t, 0.15, 0.5); },
+    puff(o, t) { noise(o, 'bandpass', 1400, 500, 1.5, t, 0.14, 1.4); },
+    boom(o, t) { noise(o, 'lowpass', 2200, 90, 1, t, 0.75, 1); tone(o, 'sine', 130, 32, t, 0.6, 0.9); },
+    nuke(o, t) { noise(o, 'lowpass', 4500, 60, 1, t, 1.7, 1); tone(o, 'sine', 110, 24, t, 1.5, 1); tone(o, 'sawtooth', 70, 28, t + 0.05, 0.9, 0.25); noise(o, 'lowpass', 500, 60, 1, t + 0.3, 1.6, 0.5, 0.2); },
+    launch(o, t) { noise(o, 'bandpass', 500, 2600, 1.2, t, 0.6, 1.4, 0.06); tone(o, 'sawtooth', 110, 330, t, 0.5, 0.25, 0.05); },
+    lift(o, t) { noise(o, 'lowpass', 400, 2400, 1, t, 1.3, 0.7, 0.15); tone(o, 'sawtooth', 60, 260, t, 1.2, 0.18, 0.15); },
+    whistle(o, t) { tone(o, 'sine', 1900, 420, t, FALL_TIME, 0.22, 0.1); },
+    alert(o, t) { notes(o, 'square', [660, 880, 660, 880], t, 0.11, 0.14, 0.24); },
+    card(o, t) { noise(o, 'highpass', 1800, 4500, 0.8, t, 0.12, 0.9); tone(o, 'triangle', 330, 220, t + 0.03, 0.12, 0.55); },
+    special(o, t) { notes(o, 'triangle', [392, 587, 784, 1175], t, 0.055, 0.3, 0.22); noise(o, 'highpass', 3000, 8000, 1, t, 0.4, 0.12, 0.1); },
+    turn(o, t) { notes(o, 'sine', [660, 880], t, 0.1, 0.22, 0.22); },
+    deal(o, t) { for (let i = 0; i < 5; i++) noise(o, 'highpass', 1800, 4500, 0.8, t + i * 0.08, 0.07, 0.3); },
+    block(o, t) { tone(o, 'square', 620, 590, t, 0.35, 0.3); tone(o, 'triangle', 1480, 1450, t, 0.5, 0.5); noise(o, 'bandpass', 3000, 2000, 2, t, 0.08, 0.5); },
+    mirror(o, t) { tone(o, 'triangle', 500, 2000, t, 0.25, 0.25); notes(o, 'sine', [2093, 1760, 2349], t + 0.1, 0.06, 0.3, 0.15); },
+    heal(o, t) { notes(o, 'sine', [523, 659, 784, 1047], t, 0.08, 0.3, 0.25); },
+    freeze(o, t) { notes(o, 'sine', [2637, 2093, 1760, 1397, 1175], t, 0.05, 0.35, 0.14); noise(o, 'highpass', 6000, 3000, 1, t, 0.5, 0.15); },
+    peek(o, t) { tone(o, 'sine', 500, 900, t, 0.18, 0.22); tone(o, 'sine', 900, 600, t + 0.18, 0.22, 0.22); },
+    tick(o, t) { for (let i = 0; i < 5; i++) tone(o, 'square', i % 2 ? 900 : 1200, i % 2 ? 900 : 1200, t + i * 0.16, 0.04, 0.2); },
+    curse(o, t) { tone(o, 'sawtooth', 220, 70, t, 0.8, 0.22, 0.03); tone(o, 'sawtooth', 233, 74, t, 0.8, 0.22, 0.03); },
+    power(o, t) { tone(o, 'sawtooth', 130, 780, t, 0.5, 0.18, 0.05); tone(o, 'triangle', 260, 1560, t, 0.55, 0.22, 0.05); },
+    zap(o, t) { for (let i = 0; i < 3; i++) { noise(o, 'highpass', 5000, 900, 1, t + i * 0.2, 0.18, 0.4); tone(o, 'sawtooth', 1500, 60, t + i * 0.2, 0.18, 0.25); } noise(o, 'lowpass', 900, 70, 1, t + 0.4, 1.2, 0.8); },
+    fire(o, t) { noise(o, 'bandpass', 700, 1100, 0.7, t, 1.1, 0.4, 0.2); for (let i = 0; i < 7; i++) noise(o, 'highpass', 3000, 2000, 1, t + 0.1 + i * 0.13, 0.03, 0.35); },
+    victory(o, t) { [[523, 0, 0.16], [523, 0.16, 0.16], [523, 0.32, 0.16], [698, 0.48, 0.4], [880, 0.88, 0.2], [1047, 1.08, 0.9]].forEach(([f, at, d]) => { tone(o, 'square', f, f, t + at, d + 0.1, 0.13); tone(o, 'triangle', f / 2, f / 2, t + at, d + 0.1, 0.3); }); },
+    defeat(o, t) { [[392, 0, 0.35], [370, 0.35, 0.35], [349, 0.7, 0.35], [262, 1.05, 1]].forEach(([f, at, d]) => { tone(o, 'sawtooth', f, f * 0.98, t + at, d + 0.08, 0.13, 0.02); tone(o, 'triangle', f / 2, f / 2, t + at, d + 0.08, 0.35, 0.02); }); },
+  };
+
+  // o: vol 0..1, pan -1..1, delay in seconds
+  function play(name, o = {}) {
+    if (muted || !ac || document.hidden || !SOUNDS[name]) return;
+    const now = performance.now();
+    if (ac.state !== 'running' && now - gestureT > 400) return; // still locked: don't queue sounds up for later
+    if (now - (lastPlay[name] || -1e9) < 35) return; lastPlay[name] = now;
+    try {
+      const g = ac.createGain(); g.gain.value = o.vol == null ? 1 : o.vol;
+      if (o.pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, o.pan)); g.connect(p); p.connect(master); }
+      else g.connect(master);
+      SOUNDS[name](g, ac.currentTime + 0.005 + (o.delay || 0));
+    } catch (e) {}
+  }
+  function playAt(name, x, y, vol = 1) { // battle: quieter when far from your tank, panned by where it is in the arena
+    const me = myTankNow(), d = me ? Math.hypot(me.x - x, me.y - y) : 500;
+    play(name, { vol: vol * Math.max(0.25, 1 - d / 1100), pan: (x / W - 0.5) * 1.2 });
+  }
+  function updateButtons() {
+    for (const b of document.querySelectorAll('.sndBtn')) { b.textContent = muted ? '🔇' : '🔊'; b.title = muted ? 'Turn sound on' : 'Turn sound off'; b.setAttribute('aria-label', b.title); }
+  }
+  function toggle() {
+    muted = !muted; wallet.set('muted', muted); updateButtons();
+    if (!muted) unlock();
+    if (master) { master.gain.cancelScheduledValues(ac.currentTime); master.gain.value = muted ? 0 : VOLUME; }
+    play('click');
+  }
+  for (const b of document.querySelectorAll('.sndBtn')) b.addEventListener('click', () => { toggle(); if (role) b.blur(); }); // blur: Space fires, it must not press this again
+  // every button clicks unless it names its own sound with data-snd ("none" = silent here, the game plays one)
+  addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b && !b.disabled && b.dataset.snd !== 'none') play(b.dataset.snd || 'click'); }, true);
+  updateButtons();
+  return { play, playAt, toggle, names: Object.keys(SOUNDS), get muted() { return muted; }, get state() { return ac ? ac.state : 'none'; } };
+})();
+// What a card sounds like when it lands (damage, heal, block and mirror are handled in cardSound)
+const CARD_SOUND = { freeze: 'freeze', peek: 'peek', oracle: 'peek', scramble: 'deal', vortex: 'deal', thief: 'deal', lucky: 'deal', blackhole: 'curse', noluck: 'curse', doom: 'curse', poison: 'curse', sabotage: 'curse', shrink: 'curse', timebomb: 'tick', timewarp: 'tick', overdrive: 'power', forcefield: 'power', secondlife: 'power', lifeswap: 'mirror', lightning: 'zap' };
+function cardSound(f, landed) {
+  const c = anyCard(f.card), from = f.mine ? -0.5 : 0.5, to = f.reflected ? from : -from;
+  if (!landed) {
+    Sfx.play(f.special ? 'special' : 'card', { pan: from });
+    if (c.dmg) Sfx.play(c.r < 3 ? 'shot' : 'launch', { pan: from, vol: 0.8, delay: 0.06 });
+    return;
+  }
+  // Shield and Mirror are secret, so they make no sound of their own (the opponent may be in the same room)
+  if (f.blocked) Sfx.play('block', { pan: to });
+  else {
+    if (f.reflected) Sfx.play('mirror', { pan: -from });
+    if (CARD_SOUND[f.card]) Sfx.play(CARD_SOUND[f.card], { pan: to });
+    if (f.dmg) { if (f.dmg >= 40) Sfx.play('nuke', { pan: to }); else { Sfx.play('boom', { pan: to, vol: Math.min(1, 0.45 + f.dmg / 60) }); Sfx.play('hit', { pan: to }); } }
+    if (f.heal || c.heal) Sfx.play('heal', { pan: f.reflected ? -from : from, delay: f.dmg ? 0.25 : 0 });
+  }
+  if (f.boom) Sfx.play('nuke', { pan: from });
+  else if (f.burn) Sfx.play('fire', { pan: from, vol: 0.7 });
+  if (f.revived) Sfx.play('power', { delay: 0.3 });
 }
 
 // ---------- card mode ----------
@@ -926,12 +1055,14 @@ const fxLand = f => anyCard(f.card).dmg ? 0.7 : 0.25; // when a played card's ef
 function onCardState(st) {
   const prev = cardState; cardState = st; lastSnapT = performance.now();
   if (st.last && st.last.seq !== lastCardSeq) {
-    if (lastCardSeq || st.last.seq === 1) cardFx.push({ ...st.last, t: 0, hp0: prev && prev.me ? [prev.me.hp, prev.opp ? prev.opp.hp : null] : null });
+    if (lastCardSeq || st.last.seq === 1 || (prev && prev.started && !prev.last)) cardFx.push({ ...st.last, t: 0, hp0: prev && prev.me ? [prev.me.hp, prev.opp ? prev.opp.hp : null] : null });
     lastCardSeq = st.last.seq;
     if (st.last.special && st.last.mine && inv[st.last.card] > 0) { inv[st.last.card]--; saveWallet(); }
   }
   if (st.over === 'win' && st.last && wonSeq !== st.last.seq) { wonSeq = st.last.seq; lastReward = earn(cardWinCoins(st.me.played || 0), 100, 'for winning'); }
   if (!st.last) lastCardSeq = 0;
+  if (st.started && !st.last && !(prev && prev.started && !prev.last)) Sfx.play('deal');
+  if (st.myTurn && !(prev && prev.myTurn)) Sfx.play('turn', { delay: st.last ? 0.9 : 0.5 });
   if (st.over && !endFx) endFx = { t: 0, win: st.over === 'win', parts: Array.from({ length: 46 }, () => ({ a: Math.random() * 7, v: 220 + Math.random() * 520, s: 6 + Math.random() * 14, c: ['#ff9f1c', '#ffd60a', '#ff4d4d', '#3a3a3a'][Math.floor(Math.random() * 4)] })), conf: Array.from({ length: 90 }, () => ({ x: Math.random() * W, y: -Math.random() * H, v: 120 + Math.random() * 160, w: Math.random() * 6, c: ['#ffd60a', '#4cc9f0', '#f15bb5', '#80ed99', '#c77dff'][Math.floor(Math.random() * 5)] })) };
   if (!st.over) endFx = null;
   renderCardUI();
@@ -961,6 +1092,7 @@ function renderCardUI() {
     b.className = 'pcard r' + c.r + (i === st.me.fresh && st.last && st.last.mine ? ' fresh' : ''); b.disabled = !st.myTurn;
     const parts = [['ci', c.icon], ['cn', c.name], ['cd', cardDesc(k)], ['cr', c.rar]];
     for (const [cl, tx] of parts) { const d = document.createElement('div'); d.className = cl; d.textContent = tx; b.appendChild(d); }
+    b.dataset.snd = 'none';
     b.onclick = () => { if (b.disabled) return; b.disabled = true; sendCardAction({ t: 'play', i }); };
     hand.appendChild(b);
   });
@@ -975,7 +1107,7 @@ function renderSpecials(st) {
   const box = $('specials'); box.textContent = '';
   for (const k of keys) {
     const c = SPECIALS[k], b = document.createElement('button');
-    b.textContent = c.icon + ' ' + c.name + (inv[k] > 1 ? ' ×' + inv[k] : ''); b.title = c.desc; b.disabled = !ok;
+    b.textContent = c.icon + ' ' + c.name + (inv[k] > 1 ? ' ×' + inv[k] : ''); b.title = c.desc; b.disabled = !ok; b.dataset.snd = 'none';
     b.onclick = () => { if (b.disabled) return; for (const x of box.children) x.disabled = true; sendCardAction({ t: 'sp', k }); };
     box.appendChild(b);
   }
@@ -983,6 +1115,8 @@ function renderSpecials(st) {
 
 function drawEndFx(dt, at) { // loser's tank catches fire, explodes, then smoulders; big VICTORY / DEFEAT banner
   const f = endFx, BLAST = 1.1; f.t += dt; const t = f.t, [x, y] = at;
+  if (!f.snd) { f.snd = 1; Sfx.play('fire', { pan: f.win ? 0.5 : -0.5 }); }
+  if (f.snd === 1 && t >= BLAST) { f.snd = 2; Sfx.play('nuke', { pan: f.win ? 0.5 : -0.5 }); Sfx.play(f.win ? 'victory' : 'defeat', { delay: 0.45 }); }
   ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const flame = (cx, cy, k) => { for (let i = 0; i < 9; i++) { const ph = (t * 3 + i * 0.37) % 1, fx = cx + Math.sin(i * 2.1 + t * 7) * 30 * k, fy = cy - ph * 120 * k;
     ctx.globalAlpha = (1 - ph) * 0.85; ctx.fillStyle = ph < 0.35 ? '#ffd60a' : ph < 0.7 ? '#ff7b00' : '#d62828';
@@ -1058,6 +1192,8 @@ function drawCardScene(dt) {
   // card animations
   for (const f of cardFx) {
     f.t += dt;
+    if (!f.snd) { f.snd = 1; cardSound(f, false); }
+    if (f.snd === 1 && f.t >= fxLand(f)) { f.snd = 2; cardSound(f, true); }
     const c = anyCard(f.card), from = f.mine ? P.me : P.opp, to0 = f.mine ? P.opp : P.me, to = f.reflected ? from : to0;
     if (c.dmg) {
       const fly = 0.7, p = Math.min(1, f.t / fly);
@@ -1119,8 +1255,16 @@ function onSnapshot(s) {
   snaps.push({ time: performance.now(), d: decode(s) });
   if (snaps.length > 30) snaps.shift();
   for (const e of s.e || []) handleEvent(e);
+  const now = snaps[snaps.length - 1].d, before = snaps.length > 1 ? snaps[snaps.length - 2].d : null;
+  if (before) { // missile falling, or you just earned one
+    for (const m of now.missiles) if (!before.missiles.some(o => o.x === m.x && o.y === m.y)) Sfx.playAt('whistle', m.x, m.y);
+    const a = before.tanks.find(t => t.id === myId), b = now.tanks.find(t => t.id === myId);
+    if (a && b && b.ms > a.ms) Sfx.play('alert', { delay: 0.5 });
+  }
 }
+const EVENT_SOUND = { shot: ['shot', 0.45], hit: ['hit', 0.8], puff: ['puff', 0.6], boom: ['boom', 1], nuke: ['nuke', 1], lift: ['lift', 0.8] };
 function handleEvent(e) {
+  const snd = EVENT_SOUND[e.k]; if (snd) Sfx.playAt(snd[0], e.x, e.y, snd[1]);
   if (e.k === 'feed') {
     const div = document.createElement('div'); div.textContent = e.text; feedEl.prepend(div);
     setTimeout(() => div.remove(), 5000);
@@ -1458,8 +1602,8 @@ function renderShop() {
     const owned = !k || ownedSkins.includes(k), b = document.createElement('button'), lockL = sk && sk.lvl && levelOf(xp) < sk.lvl ? sk.lvl : 0;
     if (lockL && !owned) { it.classList.add('locked'); it.querySelector('.ds').textContent = 'Unlocks at level ' + lockL + ' · ' + sk.price + ' coins'; b.textContent = '🔒 Level ' + lockL; b.disabled = true; b.className = 'secondary'; }
     else if (mySkin === k) { b.textContent = 'Using ✓'; b.disabled = true; b.className = 'secondary'; }
-    else if (owned) { b.textContent = 'Use'; b.onclick = () => { mySkin = k; saveWallet(); renderShop(); }; }
-    else { b.innerHTML = 'Buy · <i class="coin"></i> ' + sk.price; b.disabled = coins < sk.price; b.onclick = () => { if (coins < sk.price) return; coins -= sk.price; ownedSkins.push(k); mySkin = k; saveWallet(); renderShop(); }; }
+    else if (owned) { b.textContent = 'Use'; b.dataset.snd = 'equip'; b.onclick = () => { mySkin = k; saveWallet(); renderShop(); }; }
+    else { b.innerHTML = 'Buy · <i class="coin"></i> ' + sk.price; b.disabled = coins < sk.price; b.dataset.snd = 'buy'; b.onclick = () => { if (coins < sk.price) return; coins -= sk.price; ownedSkins.push(k); mySkin = k; saveWallet(); renderShop(); }; }
     it.appendChild(b); sl.appendChild(it);
   }
   const pl = $('spList'); pl.textContent = '';
@@ -1468,7 +1612,7 @@ function renderShop() {
     it.append(mk('ic', c.icon), mk('nm', c.name), mk('ds', c.desc), mk('own', inv[k] > 0 ? 'You have ' + inv[k] : ''));
     const b = document.createElement('button'), lockL = c.lvl && levelOf(xp) < c.lvl ? c.lvl : 0;
     if (lockL) { it.classList.add('locked'); b.textContent = '🔒 Level ' + lockL + ' · ' + c.price; b.disabled = true; b.className = 'secondary'; it.appendChild(b); pl.appendChild(it); continue; }
-    b.innerHTML = 'Buy · <i class="coin"></i> ' + c.price; b.disabled = coins < c.price;
+    b.innerHTML = 'Buy · <i class="coin"></i> ' + c.price; b.disabled = coins < c.price; b.dataset.snd = 'buy';
     b.onclick = () => { if (coins < c.price) return; coins -= c.price; inv[k] = (inv[k] || 0) + 1; saveWallet(); renderShop(); };
     it.appendChild(b); pl.appendChild(it);
   }
@@ -1591,7 +1735,7 @@ $('leaveBtn').onclick = () => { location.href = location.pathname + location.sea
 nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') $('createBtn').click(); });
 
 // test hook
-window.__ia = { CARDS, SPECIALS, get role() { return role; }, get myId() { return myId; }, get roomSlot() { return roomSlot; }, rooms: () => lastRooms, state: () => currentState(), keys, mouse, host: () => host };
+window.__ia = { CARDS, SPECIALS, Sfx, get role() { return role; }, get myId() { return myId; }, get roomSlot() { return roomSlot; }, rooms: () => lastRooms, state: () => currentState(), keys, mouse, host: () => host };
 })();
 </script>
 </body>
